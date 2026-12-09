@@ -65,19 +65,7 @@ function sanitizeReport(rep) {
   if (rep.pilotTurnoverExVat === undefined) rep.pilotTurnoverExVat = 0;
   if (rep.pilotCogsExVat === undefined) rep.pilotCogsExVat = 0;
 
-  const seenIds = new Set();
-  rep.items.forEach((item, idx) => {
-    if (!item.id || seenIds.has(item.id)) {
-      const base = item.id || `ROW-${idx + 1}`;
-      let candidate = `${base}_${idx + 1}`;
-      let counter = 2;
-      while (seenIds.has(candidate)) {
-        candidate = `${base}_${idx + 1}_${counter++}`;
-      }
-      item.id = candidate;
-    }
-    seenIds.add(item.id);
-
+  rep.items.forEach(item => {
     item.code = migrateLegacyCode(item.code);
     const vKey = normKey(item.vendor);
     if ((vKey === "easishoppe" || vKey === "easi shoppe") && !customRules[vKey] && item.code === "5010") {
@@ -166,7 +154,6 @@ function persistMomOverrides() {
 
 function autoSaveActiveState() {
   if (!activeReport) return;
-  sanitizeReport(activeReport);
   try {
     localStorage.setItem(LS_KEYS.WORKING_DRAFT, JSON.stringify(activeReport));
     if (activeReport.id && savedSnapshots[activeReport.id]) {
@@ -446,6 +433,14 @@ function isItemSuppressedByPilot(rep, item) {
   return false;
 }
 
+function isVisiblePnlCoaAccount(row) {
+  if (!row || !row.code) return false;
+  if (row.hidden || row.excludeFromPnl || row.excluded) return false;
+  if (row.sec === "BS" || row.code === "EXCLUDE" || row.code.startsWith("BS-")) return false;
+  if (typeof isPnlExcludedSection === "function" && isPnlExcludedSection(row)) return false;
+  return true;
+}
+
 function computeFinancialsForReport(rep, vatModeOverride) {
   if (!rep) return null;
   const vatSelect = document.getElementById("vatModeSelect");
@@ -479,9 +474,20 @@ function computeFinancialsForReport(rep, vatModeOverride) {
   rep.items.forEach(item => {
     if (isItemAmountEdited(item)) editedCount++;
     const suppressed = isItemSuppressedByPilot(rep, item);
+    const acc = ACCOUNT_MAP[item.code];
+    const isHiddenPnlAcc = Boolean(
+      acc &&
+      acc.sec !== "BS" &&
+      item.code !== "EXCLUDE" &&
+      !item.code.startsWith("BS-") &&
+      !isVisiblePnlCoaAccount(acc)
+    );
+
     const status = suppressed
       ? (item.code === "8010" ? "Excluded – Replaced by Pilot 7% Base Rent" : "Excluded – Replaced by Pilot POS")
-      : classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow);
+      : (isHiddenPnlAcc
+        ? `Needs Review – Hidden GL Account (${item.code})`
+        : classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow));
     item._status = status;
 
     if (!suppressed && (status.includes("Audit Flag") || status.includes("Needs Review"))) {
@@ -514,7 +520,6 @@ function computeFinancialsForReport(rep, vatModeOverride) {
       return;
     }
 
-    const acc = ACCOUNT_MAP[item.code];
     let effectiveAmt = item.amount;
     if (vatMode === "EXCL" && acc && acc.vatable) {
       effectiveAmt = item.amount / 1.15;
@@ -538,6 +543,7 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     }
   });
 
+  // Inject Pilot POS Turnover (Excl. VAT), Cost of Sales (Excl. VAT) & 7.0% Base Store Rental (Excl. VAT)
   if (pilotActive) {
     accTotals["4010"] += pilotTurnover;
     accCounts["4010"] += 1;
@@ -570,8 +576,15 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     });
   }
 
-  const sumSec = (secName) =>
-    COA.filter(r => r.sec === secName && r.code).reduce((s, r) => s + (accTotals[r.code] || 0), 0);
+  // Sum strictly visible P&L accounts (deduplicated by GL code) so section subtotals match displayed rows 100%
+  const sumSec = (secName) => {
+    const seen = new Set();
+    return COA.filter(r => r.sec === secName && isVisiblePnlCoaAccount(r)).reduce((s, r) => {
+      if (seen.has(r.code)) return s;
+      seen.add(r.code);
+      return s + (accTotals[r.code] || 0);
+    }, 0);
+  };
 
   const netTurnover = sumSec("REV");
   const totalCogs = sumSec("COGS");
