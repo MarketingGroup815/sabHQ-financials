@@ -1,6 +1,154 @@
 // ============================================================================
-// 9. NATIVE 3-TAB FORMULA EXCEL (.XLSX) & PDF EXPORT ENGINE (SPUR PEGASUS THEME)
+// 9. PILOT 7% BASE RENT HOOK, CATEGORIZED DROPDOWNS & SPUR PEGASUS EXPORTS
 // ============================================================================
+(function installPilotBaseRentHook() {
+  if (window.__sabinoPilotBaseRentHooked) return;
+  window.__sabinoPilotBaseRentHooked = true;
+
+  function applyPilotBaseRent(fin, rep) {
+    if (!fin) return fin;
+    const isPilotRentActive = Boolean(
+      fin.pilotActive &&
+      rep &&
+      rep.pilotMode &&
+      Math.abs(Number(fin.pilotTurnover || 0)) >= 0.005
+    );
+
+    if (!isPilotRentActive) {
+      fin.pilotBaseRent = 0;
+      return fin;
+    }
+
+    const pilotBaseRent = Number((fin.pilotTurnover * 0.07).toFixed(2));
+    fin.pilotBaseRent = pilotBaseRent;
+    fin.accTotals["8010"] = pilotBaseRent;
+    fin.accCounts["8010"] = (fin.accCounts["8010"] || 0) + 1;
+    fin.totalOccupancy = Number((fin.totalOccupancy + pilotBaseRent).toFixed(2));
+    fin.ebitda = Number((fin.controllableProfit - fin.totalOccupancy).toFixed(2));
+    fin.netProfitBeforeTax = Number((fin.ebitda - fin.totalBelow).toFixed(2));
+    return fin;
+  }
+
+  if (typeof window.isItemSuppressedByPilot === "function") {
+    const origSuppressed = window.isItemSuppressedByPilot;
+    window.isItemSuppressedByPilot = function(rep, item) {
+      if (origSuppressed(rep, item)) return true;
+      if (
+        rep &&
+        rep.pilotMode &&
+        Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 &&
+        item &&
+        item.code === "8010"
+      ) {
+        return true;
+      }
+      return false;
+    };
+  }
+
+  if (typeof window.computeFinancialsForReport === "function") {
+    const origComputeForRep = window.computeFinancialsForReport;
+    window.computeFinancialsForReport = function(rep) {
+      const fin = origComputeForRep.apply(this, arguments);
+      return applyPilotBaseRent(fin, rep);
+    };
+  }
+
+  if (typeof window.computeFinancials === "function") {
+    const origCompute = window.computeFinancials;
+    window.computeFinancials = function() {
+      const fin = origCompute.apply(this, arguments);
+      return applyPilotBaseRent(fin, typeof activeReport !== "undefined" ? activeReport : null);
+    };
+  }
+})();
+
+function formatGlGroupLabel(rawLabel) {
+  const cleaned = String(rawLabel || "").replace(/^\d+\.\s*/, "").trim();
+  const map = {
+    "REVENUE (4000–4999)": "Revenue (4000–4999)",
+    "COST OF SALES / COGS (5000–5999)": "Cost of Sales / COGS (5000–5999)",
+    "LABOUR & PEOPLE COSTS (6000–6999)": "Labour & People Costs (6000–6999)",
+    "CONTROLLABLE OPERATING EXPENSES (7000–7999)": "Controllable Operating Expenses (7000–7999)",
+    "OCCUPANCY & FIXED OVERHEADS (8000–8499)": "Occupancy & Fixed Overheads (8000–8499)",
+    "NON-OPERATING & FINANCE COSTS (8500–8999)": "Non-Operating & Finance Costs (8500–8999)",
+    "BALANCE SHEET & EXCLUDED ITEMS (NON-P&L)": "Balance Sheet & Excluded Items (Non-P&L)"
+  };
+  return map[cleaned.toUpperCase()] || cleaned;
+}
+
+function categorizeGlSelect(sel) {
+  if (!sel || sel.tagName !== "SELECT" || sel.dataset.glGrouped === "1") return;
+  if (sel.querySelector("optgroup")) {
+    sel.dataset.glGrouped = "1";
+    return;
+  }
+  if (typeof COA === "undefined" || typeof ACCOUNT_MAP === "undefined") return;
+
+  const opts = Array.from(sel.options);
+  if (opts.length < 4) return;
+
+  let glMatchCount = 0;
+  for (let i = 0; i < opts.length; i++) {
+    if (opts[i].value && ACCOUNT_MAP[opts[i].value]) glMatchCount++;
+  }
+  if (glMatchCount < 4) return;
+
+  const currentVal = sel.value;
+  const optMap = new Map();
+  const leadingPlaceholders = [];
+
+  opts.forEach(opt => {
+    if (!opt.value) {
+      leadingPlaceholders.push(opt);
+    } else {
+      optMap.set(opt.value, opt);
+    }
+  });
+
+  const frag = document.createDocumentFragment();
+  leadingPlaceholders.forEach(opt => frag.appendChild(opt));
+
+  let currentGroup = null;
+  COA.forEach(row => {
+    if (row.type === "HEADER") {
+      if (currentGroup && currentGroup.children.length > 0) {
+        frag.appendChild(currentGroup);
+      }
+      currentGroup = document.createElement("optgroup");
+      currentGroup.label = formatGlGroupLabel(row.label);
+    } else if (row.code && optMap.has(row.code)) {
+      if (!currentGroup) {
+        currentGroup = document.createElement("optgroup");
+        currentGroup.label = "General Ledger Accounts";
+      }
+      currentGroup.appendChild(optMap.get(row.code));
+      optMap.delete(row.code);
+    }
+  });
+
+  if (currentGroup && currentGroup.children.length > 0) {
+    frag.appendChild(currentGroup);
+  }
+
+  if (optMap.size > 0) {
+    const extraGroup = document.createElement("optgroup");
+    extraGroup.label = "Balance Sheet & Excluded Items (Non-P&L)";
+    optMap.forEach(opt => extraGroup.appendChild(opt));
+    frag.appendChild(extraGroup);
+  }
+
+  sel.innerHTML = "";
+  sel.appendChild(frag);
+  sel.value = currentVal;
+  sel.dataset.glGrouped = "1";
+}
+
+function categorizeAllGlDropdowns(root) {
+  const scope = root && root.querySelectorAll ? root : document;
+  scope.querySelectorAll("select").forEach(categorizeGlSelect);
+}
+
 function isNonPnlSectionRow(row) {
   if (!row) return false;
   if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return true;
@@ -191,10 +339,16 @@ function buildExportAuditRows(fin) {
     const effAmt = (!suppressed && fin.vatMode === "EXCL" && acc && acc.vatable)
       ? Number((item.amount / 1.15).toFixed(2))
       : item.amount;
-    const statusText = suppressed ? "Excluded – Replaced by Pilot POS" : item._status;
-    const noteText = suppressed
-      ? `Replaced by Pilot POS ${item.origSection === "Income" ? "Turnover (Excl. VAT)" : "Cost of Sales (Excl. VAT)"} — ${item.note}`
-      : item.note;
+
+    const isRentSuppressed = suppressed && item.code === "8010";
+    const statusText = isRentSuppressed
+      ? "Excluded – Replaced by Pilot 7% Base Rent"
+      : (suppressed ? "Excluded – Replaced by Pilot POS" : item._status);
+    const noteText = isRentSuppressed
+      ? `Replaced by Pilot 7% Base Rent (7.0% of Turnover Excl. VAT) — ${item.note}`
+      : (suppressed
+        ? `Replaced by Pilot POS ${item.origSection === "Income" ? "Turnover (Excl. VAT)" : "Cost of Sales (Excl. VAT)"} — ${item.note}`
+        : item.note);
 
     rows.push({
       id: item.id,
@@ -237,6 +391,22 @@ function buildExportAuditRows(fin) {
       status: "Pilot POS Override (Excl. VAT)",
       note: "Authoritative Pilot POS Cost of Sales Excl. VAT (replaces cashbook COGS rows)"
     });
+
+    if (fin.pilotBaseRent > 0) {
+      const accRent = ACCOUNT_MAP["8010"];
+      rows.push({
+        id: "PILOT-RENT",
+        origSection: "Pilot POS",
+        csvRow: "PILOT",
+        vendor: "Pilot Base Rent (7% of Turnover Excl. VAT)",
+        amount: Number(fin.pilotBaseRent.toFixed(2)),
+        code: "8010",
+        accName: accRent ? accRent.name : "Base Store Rental",
+        accGroup: accRent ? accRent.group : "Occupancy",
+        status: "Auto-Calculated (7% of Turnover Excl. VAT)",
+        note: `Automatically calculated at 7.0% of Pilot Turnover Excl. VAT (${fmtZar(fin.pilotTurnover)})`
+      });
+    }
   }
 
   return rows;
@@ -456,7 +626,7 @@ function exportThreeTabWorkbook() {
 
     let stStatus = PEGASUS_XLSX_STYLES.statusOk;
     if (/Excluded/i.test(rowObj.status)) stStatus = PEGASUS_XLSX_STYLES.statusExcl;
-    else if (/Flag|Needs Review|Pilot/i.test(rowObj.status)) stStatus = PEGASUS_XLSX_STYLES.statusWarn;
+    else if (/Flag|Needs Review|Pilot|Auto-Calculated/i.test(rowObj.status)) stStatus = PEGASUS_XLSX_STYLES.statusWarn;
     wsAud[`I${r}`].s = stStatus;
     wsAud[`J${r}`].s = stL;
   });
@@ -470,7 +640,7 @@ function exportThreeTabWorkbook() {
     s: PEGASUS_XLSX_STYLES.finalRight
   };
 
-  wsAud["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 9 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 44 }, { wch: 22 }, { wch: 30 }, { wch: 54 }];
+  wsAud["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 9 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 44 }, { wch: 22 }, { wch: 34 }, { wch: 56 }];
   XLSX.utils.book_append_sheet(wb, wsAud, "Vendor_Mapping_Audit");
 
   // ==========================================================================
@@ -487,11 +657,11 @@ function exportThreeTabWorkbook() {
     ["Labour & People Costs", 0, 0, 0, 0, 0, "Consolidates Staff Transport, Uber, Uniforms & LMS training (15% VAT retained)"],
     ["PRIME COST (COGS + LABOUR)", 0, 0, 0, 0, 0, "Core controllable restaurant benchmark"],
     ["Controllable Operating Expenses", 0, 0, 0, 0, 0, "Includes Royalties, Nat. Marketing, Charity (7490) & EasiShoppe LP Gas (15% VAT retained)"],
-    ["Occupancy & Debit Orders", 0, 0, 0, 0, 0, "Store rental, commercial insurance & debit orders (15% VAT retained)"],
+    ["Occupancy & Debit Orders", 0, 0, 0, 0, 0, fin.pilotBaseRent > 0 ? "Base Rent auto-calculated at 7.0% of Pilot Turnover Excl. VAT + store insurance & debit orders" : "Store rental, commercial insurance & debit orders (15% VAT retained)"],
     ["EBITDA", 0, 0, 0, 0, 0, "True operating cash flow before interest, Balance Sheet VAT & Excluded items"],
     ["Non-OpEx / Finance Costs", 0, 0, 0, 0, 0, "Removes SARS VAT settlement & moves LSM/Maintenance to OpEx"],
-    ["NET PROFIT BEFORE TAX (P&L)", 0, 0, 0, 0, 0, "True P&L profit once Pilot POS & Balance Sheet VAT adjustments are applied"],
-    [fin.pilotActive ? "Suppressed CSV Income/COGS & Non-P&L" : "Balance Sheet VAT & Excluded Items", 0, 0, 0, 0, 0, fin.pilotActive ? "Cashbook Income & COGS replaced by Pilot POS, plus SARS VAT & CapEx outside P&L" : "SARS VAT liability, CapEx & items marked EXCLUDE outside P&L"],
+    ["NET PROFIT BEFORE TAX (P&L)", 0, 0, 0, 0, 0, "True P&L profit once Pilot POS, 7% Base Rent & Balance Sheet VAT adjustments are applied"],
+    [fin.pilotActive ? "Suppressed CSV Lines, 7% Rent & Non-P&L" : "Balance Sheet VAT & Excluded Items", 0, 0, 0, 0, 0, fin.pilotActive ? "Cashbook Income/COGS/8010 replaced by Pilot POS & 7% Base Rent, plus SARS VAT & CapEx" : "SARS VAT liability, CapEx & items marked EXCLUDE outside P&L"],
     ["RECONCILED CASHBOOK SURPLUS", 0, 0, 0, 0, 0, "Exact cashbook surplus reconciliation to source report"]
   ];
 
@@ -518,11 +688,11 @@ function exportThreeTabWorkbook() {
   const rawEbitda = rawGP - rawLab - rawOpex - rawDebit;
   const rawNonOp = raw["NonOPEX"] || 0;
   const rawNet = rawEbitda - rawNonOp;
-  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + (fin.pilotActive ? (fin.pilotTurnover - fin.pilotCogs) : 0);
+  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + (fin.pilotActive ? (fin.pilotTurnover - fin.pilotCogs - (fin.pilotBaseRent || 0)) : 0);
 
   const bsAuditSum = `SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"BS-VAT")+SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"BS-CAP")+`;
   const pilotBridgeTerm = fin.pilotActive
-    ? `+SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"4010")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"5010")`
+    ? `+SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"4010")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"5010")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"8010")`
     : "";
   const nonPnlFormula = `${bsAuditSum}SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"EXCLUDE",'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"<>Income")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"EXCLUDE",'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Income")${pilotBridgeTerm}`;
 
@@ -558,7 +728,7 @@ function exportThreeTabWorkbook() {
     wsCmp[`G${r}`].s = stL;
   });
 
-  wsCmp["!cols"] = [{ wch: 36 }, { wch: 18 }, { wch: 12 }, { wch: 20 }, { wch: 12 }, { wch: 18 }, { wch: 58 }];
+  wsCmp["!cols"] = [{ wch: 38 }, { wch: 18 }, { wch: 12 }, { wch: 20 }, { wch: 12 }, { wch: 18 }, { wch: 62 }];
   XLSX.utils.book_append_sheet(wb, wsCmp, "Raw_vs_2026_Comparison");
 
   const safeTitle = activeReport.name.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_");
@@ -653,7 +823,7 @@ function exportStatementPdf(mode) {
     );
 
     title = `Sabino Canyon Spur - Month-over-Month Income Statement (${fyDef.label})`;
-    subtitle = ""; // Header Subline removed in MoM downloads
+    subtitle = "";
 
     let thHtml = `<tr><th>Account / Category</th>`;
     monthCols.forEach(c => { thHtml += `<th class="num">${escapeHtml(c.label)}</th>`; });
@@ -954,7 +1124,7 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(`Assigned reporting period ${activeReport.period}`);
   });
 
-  // Pilot POS Override Mode Controls (Excl. VAT Turnover & COGS)
+  // Pilot POS Override Mode Controls (Excl. VAT Turnover, COGS & 7% Base Rent)
   const chkPilotMode = document.getElementById("chkPilotMode");
   if (chkPilotMode) {
     chkPilotMode.addEventListener("change", (e) => {
@@ -962,9 +1132,10 @@ document.addEventListener("DOMContentLoaded", () => {
       activeReport.pilotMode = e.target.checked;
       autoSaveActiveState();
       renderAll();
+      const rentVal = Number(activeReport.pilotTurnoverExVat || 0) * 0.07;
       showToast(activeReport.pilotMode
-        ? "Pilot POS Mode ON — CSV Income & COGS replaced; expenses keep 15% VAT"
-        : "Pilot POS Mode OFF — Using Management Report Income & COGS");
+        ? `Pilot POS Mode ON — Base Rent (7%) auto-set to ${fmtZar(rentVal)}`
+        : "Pilot POS Mode OFF — Using Management Report Income, COGS & Rent");
     });
   }
 
@@ -985,7 +1156,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       autoSaveActiveState();
       renderAll();
-      showToast(`Set Pilot Turnover (Excl. VAT) to ${fmtZar(parsed)}`);
+      showToast(`Set Pilot Turnover (Excl. VAT) to ${fmtZar(parsed)} — Base Rent (7%) auto-set to ${fmtZar(parsed * 0.07)}`);
     });
     pilotTurnoverInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -1206,6 +1377,18 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("Custom vendor rules cleared");
   });
 
+  // Automatically categorize all GL <select> dropdowns whenever tables or modals render
+  let glObserverScheduled = false;
+  const glObserver = new MutationObserver(() => {
+    if (glObserverScheduled) return;
+    glObserverScheduled = true;
+    requestAnimationFrame(() => {
+      glObserverScheduled = false;
+      categorizeAllGlDropdowns(document);
+    });
+  });
+  glObserver.observe(document.body, { childList: true, subtree: true });
+
   // Boot initial state
   let booted = false;
   try {
@@ -1230,4 +1413,5 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   autoSaveActiveState();
   renderAll();
+  categorizeAllGlDropdowns(document);
 });
