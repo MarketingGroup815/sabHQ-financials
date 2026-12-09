@@ -65,7 +65,19 @@ function sanitizeReport(rep) {
   if (rep.pilotTurnoverExVat === undefined) rep.pilotTurnoverExVat = 0;
   if (rep.pilotCogsExVat === undefined) rep.pilotCogsExVat = 0;
 
-  rep.items.forEach(item => {
+  const seenIds = new Set();
+  rep.items.forEach((item, idx) => {
+    if (!item.id || seenIds.has(item.id)) {
+      const base = item.id || `ROW-${idx + 1}`;
+      let candidate = `${base}_${idx + 1}`;
+      let counter = 2;
+      while (seenIds.has(candidate)) {
+        candidate = `${base}_${idx + 1}_${counter++}`;
+      }
+      item.id = candidate;
+    }
+    seenIds.add(item.id);
+
     item.code = migrateLegacyCode(item.code);
     const vKey = normKey(item.vendor);
     if ((vKey === "easishoppe" || vKey === "easi shoppe") && !customRules[vKey] && item.code === "5010") {
@@ -154,6 +166,7 @@ function persistMomOverrides() {
 
 function autoSaveActiveState() {
   if (!activeReport) return;
+  sanitizeReport(activeReport);
   try {
     localStorage.setItem(LS_KEYS.WORKING_DRAFT, JSON.stringify(activeReport));
     if (activeReport.id && savedSnapshots[activeReport.id]) {
@@ -525,7 +538,6 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     }
   });
 
-  // Inject Pilot POS Turnover (Excl. VAT), Cost of Sales (Excl. VAT) & 7.0% Base Store Rental (Excl. VAT)
   if (pilotActive) {
     accTotals["4010"] += pilotTurnover;
     accCounts["4010"] += 1;
