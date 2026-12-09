@@ -1,187 +1,239 @@
 // ============================================================================
-// 1. MASTER 2026 SPUR USAR CHART OF ACCOUNTS (4000 - 8999 + EXCLUDE / BS)
+// 1. 2026 SPUR USAR CHART OF ACCOUNTS & VENDOR AUTO-MAPPING RULES
 // ============================================================================
 const COA = [
-  { type: "HEADER", label: "1. REVENUE (4000–4999)", sec: "REV" },
-  { code: "4010", name: "Food & Beverage Sales – Card / POS", group: "Revenue", sec: "REV", vatable: true },
-  { code: "4040", name: "Third-Party Terminal / Delivery Payouts (Yoco / Aggregators)", group: "Revenue", sec: "REV", vatable: true },
-  { code: "4050", name: "EFT Settlements, Functions & Sundry Income", group: "Revenue", sec: "REV", vatable: true },
-  { code: "4900", name: "Less: Discounts, Comps & Promotional Voids", group: "Revenue", sec: "REV", vatable: true },
-  { type: "SUBTOTAL", key: "NET_TURNOVER", label: "NET TURNOVER", sec: "REV" },
+  // 1. REVENUE (4000–4999)
+  { type: "HEADER", label: "1. REVENUE (4000–4999)" },
+  { code: "4010", name: "Food & Beverage Sales (POS)", sec: "REV", group: "Revenue", vatable: true, keywords: "sales, turnover, pos, food sales, beverage sales, cash sales, card sales, eft sales, z-read" },
+  { code: "4020", name: "Third-Party Delivery Sales (Mr D / Uber Eats)", sec: "REV", group: "Revenue", vatable: true, keywords: "mr d, mrd, uber eats, ubereats, bolt food, delivery sales" },
+  { code: "4030", name: "Functions, Platters & Takeaway Sales", sec: "REV", group: "Revenue", vatable: true, keywords: "function, platter, catering, takeaway, voucher redeemed" },
+  { code: "4040", name: "Staff Meals & Complimentary Recoveries", sec: "REV", group: "Revenue", vatable: true, keywords: "staff meal recovery, promo recovery" },
+  { code: "4090", name: "Sundry Operating Income & Rebates", sec: "REV", group: "Revenue", vatable: true, keywords: "rebate, sundry income, supplier incentive, commission received" },
+  { key: "NET_TURNOVER", label: "NET TURNOVER", type: "SUBTOTAL", sec: "REV" },
 
-  { type: "HEADER", label: "2. COST OF SALES / COGS (5000–5999)", sec: "COGS" },
-  { code: "5010", name: "Food Cost (Central Spur & Direct Suppliers)", group: "COGS", sec: "COGS", vatable: true },
-  { code: "5020", name: "Beverage Cost – Non-Alcoholic & Coffee", group: "COGS", sec: "COGS", vatable: true },
-  { code: "5030", name: "Beverage Cost – Alcoholic", group: "COGS", sec: "COGS", vatable: true },
-  { code: "5040", name: "Takeaway & Delivery Packaging", group: "COGS", sec: "COGS", vatable: true },
-  { code: "5050", name: "Kids' Meal Novelties & Promotional Toys", group: "COGS", sec: "COGS", vatable: true },
-  { code: "5090", name: "Stock Variance, Spoilage & Wastage", group: "COGS", sec: "COGS", vatable: true },
-  { type: "SUBTOTAL", key: "TOTAL_COGS", label: "TOTAL COST OF SALES (COGS)", sec: "COGS" },
-  { type: "KPI", key: "GROSS_PROFIT", label: "GROSS PROFIT (GP)" },
+  // 2. COST OF SALES / COGS (5000–5999)
+  { type: "HEADER", label: "2. COST OF SALES / COGS (5000–5999)" },
+  { code: "5010", name: "Cost of Sales - Food (Proteins, Dry & Groceries)", sec: "COGS", group: "COGS", vatable: true, keywords: "bidfood, sirloin, karan beef, mccain, tiger brands, food, meat, ribs, steak, chicken, burger, dry goods, groceries, sauces, spices" },
+  { code: "5020", name: "Cost of Sales - Beverages, Soft Drinks & Liquor", sec: "COGS", group: "COGS", vatable: true, keywords: "coca cola, coke, abi, sab, south african breweries, distell, heineken, beverage, soft drink, juice, wine, beer, liquor, bar stock" },
+  { code: "5030", name: "Cost of Sales - Fresh Produce, Fruit & Veg", sec: "COGS", group: "COGS", vatable: false, keywords: "fruit and veg, fresh produce, market produce, vegetables, salad, potatoes, tomatoes" },
+  { code: "5040", name: "Cost of Sales - Dairy, Bakery & Coffee Beans", sec: "COGS", group: "COGS", vatable: true, keywords: "clover, parmalat, lancewood, dairy, milk, cheese, ice cream, bakery, bread, rolls, coffee beans, ciro" },
+  { code: "5050", name: "Cost of Sales - Takeaway Packaging & Consumables", sec: "COGS", group: "COGS", vatable: true, keywords: "packaging, takeaway boxes, detpak, huhtamaki, serviettes, straws, foil, cling wrap, carrier bags" },
+  { code: "5090", name: "Stock Adjustments, Wastage & Variance", sec: "COGS", group: "COGS", vatable: true, keywords: "stock variance, wastage, spoilage, stock adjustment" },
+  { key: "TOTAL_COGS", label: "TOTAL COST OF SALES (COGS)", type: "SUBTOTAL", sec: "COGS" },
+  { key: "GROSS_PROFIT", label: "GROSS PROFIT (GP)", type: "KPI" },
 
-  { type: "HEADER", label: "3. LABOUR & PEOPLE COSTS (6000–6999)", sec: "LAB" },
-  { code: "6010", name: "Management Salaries", group: "Labour", sec: "LAB", vatable: false },
-  { code: "6020", name: "FOH & BOH Wages & Payroll Batch", group: "Labour", sec: "LAB", vatable: false },
-  { code: "6040", name: "Operator / Admin & Management Retainer", group: "Labour", sec: "LAB", vatable: true },
-  { code: "6050", name: "Staff Bonuses & Shift Incentives", group: "Labour", sec: "LAB", vatable: false },
-  { code: "6110", name: "Statutory Payroll Levies – UIF & SDL", group: "Labour", sec: "LAB", vatable: false },
-  { code: "6210", name: "Staff Meals & Shift Refreshments", group: "Labour", sec: "LAB", vatable: false },
-  { code: "6220", name: "Staff Transport & Night-Shift Taxis", group: "Labour", sec: "LAB", vatable: false },
-  { code: "6230", name: "Staff Uniforms & Kitchen PPE", group: "Labour", sec: "LAB", vatable: true },
-  { code: "6240", name: "Staff Training, LMS & First Aid", group: "Labour", sec: "LAB", vatable: true },
-  { type: "SUBTOTAL", key: "TOTAL_LABOUR", label: "TOTAL LABOUR & PEOPLE COSTS", sec: "LAB" },
-  { type: "KPI", key: "PRIME_COST", label: "PRIME COST (COGS + LABOUR)" },
+  // 3. LABOUR & PEOPLE COSTS (6000–6999)
+  { type: "HEADER", label: "3. LABOUR & PEOPLE COSTS (6000–6999)" },
+  { code: "6010", name: "Management Salaries & Store Bonuses", sec: "LABOUR", group: "Labour", vatable: false, keywords: "management salary, manager salaries, store manager, management bonus" },
+  { code: "6020", name: "Kitchen / BOH Wages & Overtime", sec: "LABOUR", group: "Labour", vatable: false, keywords: "kitchen wages, boh wages, chef, grillers, scullery, kitchen overtime" },
+  { code: "6030", name: "Front of House / FOH & Waitron Wages", sec: "LABOUR", group: "Labour", vatable: false, keywords: "foh wages, waitron, host, bartender, cashier wages, front of house" },
+  { code: "6040", name: "Casual, Temp & Peak-Shift Labour", sec: "LABOUR", group: "Labour", vatable: false, keywords: "casual wages, temp staff, extra shift, holiday staff" },
+  { code: "6050", name: "Leave Pay, 13th Cheque & Notice Provisions", sec: "LABOUR", group: "Labour", vatable: false, keywords: "leave pay, annual leave, bonus provision, notice pay" },
+  { code: "6110", name: "Statutory Payroll Contributions (PAYE / UIF / SDL)", sec: "LABOUR", group: "Labour", vatable: false, keywords: "paye, uif, sdl, emp201, sars payroll" },
+  { code: "6120", name: "Staff Medical, Pension & Group Benefits", sec: "LABOUR", group: "Labour", vatable: false, keywords: "pension, provident, medical aid, staff benefit, funeral cover" },
+  { code: "6210", name: "Staff Meals & Refreshments", sec: "LABOUR", group: "Labour", vatable: true, keywords: "staff meal, crew meal, staff food, staff tea" },
+  { code: "6220", name: "Staff Transport & Late-Shift Shuttles", sec: "LABOUR", group: "Labour", vatable: false, keywords: "staff transport, uber, bolt, taxi, shuttle, late shift transport" },
+  { code: "6230", name: "Staff Uniforms & Kitchen PPE", sec: "LABOUR", group: "Labour", vatable: true, keywords: "alligator uniforms, uniform, apron, chef jacket, safety shoes, ppe, name badge" },
+  { code: "6240", name: "Staff Training, LMS & Recruitment", sec: "LABOUR", group: "Labour", vatable: true, keywords: "lms, training, spur academy, recruitment, background check, polygraph" },
+  { code: "6290", name: "Staff Welfare, First Aid & Incentives", sec: "LABOUR", group: "Labour", vatable: true, keywords: "staff welfare, first aid, staff party, staff incentive" },
+  { key: "TOTAL_LABOUR", label: "TOTAL LABOUR & PEOPLE COSTS", type: "SUBTOTAL", sec: "LABOUR" },
+  { key: "PRIME_COST", label: "PRIME COST (COGS + LABOUR)", type: "KPI" },
 
-  { type: "HEADER", label: "4. CONTROLLABLE OPERATING EXPENSES (7000–7999)", sec: "OPEX" },
-  { code: "7010", name: "Spur Franchise Royalty Fees", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7020", name: "Spur National Marketing Fund", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7030", name: "Local Store Marketing (LSM), Radio & Sponsorships", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7040", name: "Kids' Entertainment & Table Decor", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7210", name: "Electricity", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7220", name: "LP Gas", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7230", name: "Water, Sewerage & Refuse Removal", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7310", name: "Kitchen & Refrigeration Repairs & Maintenance", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7320", name: "Building, Play Area & General Maintenance", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7330", name: "Cutlery, Crockery, Glassware & Smallwares", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7340", name: "Cleaning Chemicals & Pest Control", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7410", name: "POS Software, Cloud, IT & Hosting", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7420", name: "Telephone, Fibre & Guest Wi-Fi", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7430", name: "Printing, Stationery & Till Rolls", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7440", name: "Accounting, Bookkeeping & Payroll Fees", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7450", name: "Legal, Liquor & Music Licences", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7460", name: "Bank Account Charges & Cash Handling", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7470", name: "Delivery / Store Vehicle Lease & Fuel", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7480", name: "Sundry & Unverified Vendor Payments", group: "Controllable OpEx", sec: "OPEX", vatable: true },
-  { code: "7490", name: "Donations & Charity – Spur Foundation / Full Tummy Fund", group: "Controllable OpEx", sec: "OPEX", vatable: false },
-  { type: "SUBTOTAL", key: "TOTAL_OPEX", label: "TOTAL CONTROLLABLE OPERATING EXPENSES", sec: "OPEX" },
-  { type: "KPI", key: "CONTROLLABLE_PROFIT", label: "CONTROLLABLE OPERATING PROFIT" },
+  // 4. CONTROLLABLE OPERATING EXPENSES (7000–7999)
+  { type: "HEADER", label: "4. CONTROLLABLE OPERATING EXPENSES (7000–7999)" },
+  { code: "7010", name: "Spur Franchise Royalties", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "spur royalty, franchise fee, spur group royalty" },
+  { code: "7020", name: "Spur National Marketing Fund", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "national marketing, spur advertising, marketing levy" },
+  { code: "7030", name: "Local Store Marketing (LSM), Promotions & Sponsorships", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "lsm, local store marketing, flyer, voucher, facebook ads, meta ads, promotion, birthday" },
+  { code: "7110", name: "Third-Party Delivery Commissions (Mr D / Uber Eats)", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "mr d commission, uber eats commission, delivery commission, aggregator fee" },
+  { code: "7120", name: "Customer Vouchers, Discounts & Loyalty Fees", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "loyalty fee, spur family card, secret tribe, voucher fee" },
+  { code: "7130", name: "Menus, Table Talkers & Point-of-Sale Print", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "menu print, menus, table talker, kids menu, colouring" },
+  { code: "7140", name: "Guest Entertainment, Balloons & Play Canyon", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "play canyon, balloons, face paint, kids entertainment, arcade" },
+  { code: "7210", name: "Electricity & Prepaid Power", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "electricity, eskom, prepaid power, electric" },
+  { code: "7220", name: "LP Gas & Kitchen Fuel (incl. EasiShoppe)", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "easishoppe, lp gas, gas refill, afrox, easigas, kitchen gas" },
+  { code: "7230", name: "Water, Sewerage & Refuse Removal", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "water, sewerage, refuse, waste removal, municipality, rates and water" },
+  { code: "7240", name: "Generator Diesel, Oil & Backup Power Fuel", sec: "OPEX", group: "Operating Expenses", vatable: false, keywords: "diesel, generator, petrol, fuel, engen, shell, bp, caltex, astron" },
+  { code: "7250", name: "Telecommunications, Fibre Internet & Airtime", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "telkom, vodacom, mtn, cell c, fibre, internet, wifi, airtime, data" },
+  { code: "7310", name: "Cleaning Chemicals, Hygiene & Washroom Services", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "cleaning, chemicals, steiner, initial hygiene, sanitizer, detergent, soap, paper towel" },
+  { code: "7320", name: "Pest Control & Grease Trap Servicing", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "pest control, rentokil, flick, grease trap, fat trap, extraction clean" },
+  { code: "7330", name: "Security, Armed Response & Cash-in-Transit", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "security, armed response, adt, fidelity, g4s, cash in transit, cit" },
+  { code: "7340", name: "Repairs & Maintenance (Kitchen, Coldroom & Store)", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "repairs, maintenance, refrigeration, coldroom, aircon, plumber, electrician, hardware, builders" },
+  { code: "7350", name: "Crockery, Cutlery, Glassware & Smallwares", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "crockery, cutlery, glassware, plates, mugs, kitchen utensils, smallwares" },
+  { code: "7410", name: "Printing, Stationery & Till Rolls", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "stationery, waltons, till rolls, thermal paper, ink, toner, printing" },
+  { code: "7420", name: "POS Software, IT Support & Subscriptions", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "pilot software, pilot pos, it support, software license, xero, zoho, google workspace" },
+  { code: "7430", name: "Accounting, Bookkeeping & Labour Consulting", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "accounting, bookkeeping, audit fee, labour consulting, hr consulting, legal fee" },
+  { code: "7440", name: "Music Licences (SAMRO / SAMPRA) & TV Subscriptions", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "samro, sampra, dstv, multichoice, music license, tv license" },
+  { code: "7450", name: "Health, Safety, Fire & Liquor Licence Fees", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "liquor license, health certificate, fire extinguisher, safety compliance, cipc" },
+  { code: "7460", name: "Bank Charges & Card Merchant Commissions", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "bank charges, card commission, merchant fee, yoco, speedpoint, fnb, nedbank, standard bank, absa, capitec" },
+  { code: "7470", name: "Delivery Motor Vehicle / Scooter Running Costs", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "scooter, bike maintenance, delivery vehicle, license disc" },
+  { code: "7480", name: "General & Sundry Store Expenses (Review)", sec: "OPEX", group: "Operating Expenses", vatable: true, keywords: "sundry, general expense, miscellaneous, petty cash" },
+  { code: "7490", name: "Donations & Charity (Spur Foundation / Full Tummy Fund)", sec: "OPEX", group: "Operating Expenses", vatable: false, keywords: "spurfound, spur foundation, full tummy fund, ftf, donation, charity" },
+  { key: "TOTAL_OPEX", label: "TOTAL CONTROLLABLE OPERATING EXPENSES", type: "SUBTOTAL", sec: "OPEX" },
+  { key: "CONTROLLABLE_PROFIT", label: "CONTROLLABLE PROFIT", type: "SUBTOTAL" },
 
-  { type: "HEADER", label: "5. OCCUPANCY & FIXED OVERHEADS (8000–8499)", sec: "OCC" },
-  { code: "8010", name: "Base Store Rental", group: "Occupancy & Fixed", sec: "OCC", vatable: true },
-  { code: "8020", name: "Turnover Rent & Centre Operating Costs", group: "Occupancy & Fixed", sec: "OCC", vatable: true },
-  { code: "8040", name: "Commercial & Group Risk Insurance", group: "Occupancy & Fixed", sec: "OCC", vatable: true },
-  { code: "8090", name: "Unreconciled Debit Orders (Report Total Variance)", group: "Occupancy & Fixed", sec: "OCC", vatable: false },
-  { type: "SUBTOTAL", key: "TOTAL_OCCUPANCY", label: "TOTAL OCCUPANCY & FIXED OVERHEADS", sec: "OCC" },
-  { type: "KPI", key: "EBITDA", label: "EBITDA (STORE OPERATING CASH FLOW)" },
+  // 5. OCCUPANCY & FIXED OVERHEADS (8000–8499)
+  { type: "HEADER", label: "5. OCCUPANCY & FIXED OVERHEADS (8000–8499)" },
+  { code: "8010", name: "Base Store Rental", sec: "OCC", group: "Occupancy", vatable: true, keywords: "base rent, store rental, premises rent, lease rental, market rent" },
+  { code: "8020", name: "Turnover Rental Clause", sec: "OCC", group: "Occupancy", vatable: true, keywords: "turnover rent, percentage rent" },
+  { code: "8030", name: "Mall Operating Costs, Common Area & Ops Levy", sec: "OCC", group: "Occupancy", vatable: true, keywords: "operating costs, ops levy, common area, mall levy, cid levy" },
+  { code: "8040", name: "Mall Marketing & Promotions Levy", sec: "OCC", group: "Occupancy", vatable: true, keywords: "mall marketing, centre marketing, promotions levy" },
+  { code: "8050", name: "Property Rates, Municipal Levies & Storage", sec: "OCC", group: "Occupancy", vatable: false, keywords: "property rates, assessment rates, storeroom, storage rent" },
+  { code: "8110", name: "Commercial Store & Public Liability Insurance", sec: "OCC", group: "Occupancy", vatable: true, keywords: "insurance, santam, hollard, outsurance, mutual and federal, bryte, policy" },
+  { code: "8120", name: "Equipment & POS Hardware Rentals / Leases", sec: "OCC", group: "Occupancy", vatable: true, keywords: "equipment rental, copier rental, dishwasher rental, machine lease, pos rental" },
+  { code: "8130", name: "Depreciation & Amortization", sec: "OCC", group: "Occupancy", vatable: false, keywords: "depreciation, amortization" },
+  { key: "TOTAL_OCCUPANCY", label: "TOTAL OCCUPANCY & FIXED OVERHEADS", type: "SUBTOTAL", sec: "OCC" },
+  { key: "EBITDA", label: "EBITDA", type: "KPI" },
 
-  { type: "HEADER", label: "6. BELOW-THE-LINE ITEMS (8500–8999)", sec: "BELOW" },
-  { code: "8510", name: "Depreciation – Kitchen, POS & Furniture", group: "Below-the-Line", sec: "BELOW", vatable: false },
-  { code: "8520", name: "Amortisation – Store Revamp & Improvements", group: "Below-the-Line", sec: "BELOW", vatable: false },
-  { code: "8610", name: "Finance Costs – Loan & Overdraft Interest", group: "Below-the-Line", sec: "BELOW", vatable: false },
-  { type: "SUBTOTAL", key: "TOTAL_BELOW", label: "TOTAL DEPRECIATION, AMORTISATION & INTEREST", sec: "BELOW" },
-  { type: "FINAL", key: "NET_PROFIT", label: "NET PROFIT / (LOSS) BEFORE TAX (P&L)" },
+  // 6. NON-OPERATING & FINANCE COSTS (8500–8999)
+  { type: "HEADER", label: "6. NON-OPERATING & FINANCE COSTS (8500–8999)" },
+  { code: "8510", name: "Interest Paid on Loans & Overdraft", sec: "BELOW", group: "Non-Operating", vatable: false, keywords: "interest paid, overdraft interest, finance charge" },
+  { code: "8520", name: "Interest Received", sec: "BELOW", group: "Non-Operating", vatable: false, keywords: "interest received, credit interest" },
+  { code: "8530", name: "Management / Head-Office Admin Fees", sec: "BELOW", group: "Non-Operating", vatable: true, keywords: "management fee, head office fee, admin charge" },
+  { code: "8540", name: "Cash Overs / Shorts & Till Variances", sec: "BELOW", group: "Non-Operating", vatable: false, keywords: "cash short, cash over, till variance, float difference" },
+  { code: "8590", name: "Once-Off Restructuring & Non-Operating Costs", sec: "BELOW", group: "Non-Operating", vatable: true, keywords: "once off, restructuring, penalty, fine" },
+  { key: "TOTAL_BELOW", label: "TOTAL NON-OPERATING & FINANCE COSTS", type: "SUBTOTAL", sec: "BELOW" },
+  { key: "NET_PROFIT", label: "NET PROFIT BEFORE TAX (P&L)", type: "FINAL" },
 
-  { type: "HEADER", label: "7. BALANCE SHEET & EXCLUDED ITEMS (NON-P&L)", sec: "BS" },
-  { code: "EXCLUDE", name: "Exclude – Excluded from P&L (Non-P&L / Excluded Transaction)", group: "Excluded (Non-P&L)", sec: "BS", vatable: false },
-  { code: "BS-VAT", name: "VAT Control Account – SARS Settlement (Excluded from P&L)", group: "Balance Sheet (Non-P&L)", sec: "BS", vatable: false },
-  { code: "BS-CAP", name: "Loan Principal & Capital Expenditure (Balance Sheet)", group: "Balance Sheet (Non-P&L)", sec: "BS", vatable: false },
-  { type: "CASH", key: "NET_CASH", label: "RECONCILED NET CASH SURPLUS (MATCHES SOURCE REPORT)" }
+  // 7. BALANCE SHEET & EXCLUDED ITEMS (NON-P&L)
+  { type: "HEADER", label: "7. BALANCE SHEET & EXCLUDED ITEMS (NON-P&L)" },
+  { code: "BS-VAT", name: "SARS VAT Control / Payments & Refunds (Balance Sheet)", sec: "BS", group: "Balance Sheet", vatable: false, keywords: "sars vat, vat201, vat payment, vat refund, receiver of revenue" },
+  { code: "BS-CAP", name: "Capital Expenditure / Equipment & Fit-Out (Balance Sheet)", sec: "BS", group: "Balance Sheet", vatable: true, keywords: "capex, capital expenditure, new equipment, revamp, fitout" },
+  { code: "BS-LOAN", name: "Loan Repayments & Shareholder Accounts (Balance Sheet)", sec: "BS", group: "Balance Sheet", vatable: false, keywords: "loan repayment, shareholder loan, director loan, capital repayment" },
+  { code: "EXCLUDE", name: "Exclude from P&L (Contra / Transfer / Non-P&L)", sec: "BS", group: "Excluded", vatable: false, keywords: "exclude, contra, inter-account transfer, reversal" },
+  { key: "NET_CASH", label: "NON-P&L & EXCLUDED CASHFLOW", type: "CASH", sec: "BS" }
 ];
 
 const ACCOUNT_MAP = {};
-COA.forEach(item => { if (item.code) ACCOUNT_MAP[item.code] = item; });
+COA.forEach(row => {
+  if (row.code) {
+    ACCOUNT_MAP[row.code] = row;
+  }
+});
 
-// ============================================================================
-// 2. DEFAULT 2026 VENDOR DICTIONARY (PRE-TRAINED ON SABINO CANYON SPUR)
-// ============================================================================
-const DEFAULT_VENDOR_RULES = {
-  "absa bank lsswarterugbt26/10": { code: "4050", note: "Bank refund / EFT settlement credited to store account" },
-  "card sales": { code: "4010", note: "Primary POS card turnover" },
-  "correction: immediate payment: 0": { code: "4050", note: "Immediate EFT payment / function deposit settlement" },
-  "pty card merch": { code: "4010", note: "Merchant card terminal settlement" },
-  "table mount gh": { code: "4050", note: "EFT customer / group settlement" },
-  "yd auto": { code: "4040", note: "Yoco automated terminal / delivery payout" },
-
-  "britos": { code: "5010", note: "Meat & protein supplier (Food COGS)" },
-  "britos meat": { code: "5010", note: "Meat & protein supplier (Food COGS)" },
-  "checkers": { code: "5010", note: "Retail top-up groceries & kitchen ingredients" },
-  "coca cola": { code: "5020", note: "Non-alcoholic cold drinks & fountain syrups" },
-  "delico": { code: "5010", note: "Butchery / meat supplier (Food COGS)" },
-  "die visfabriek capt town": { code: "5010", note: "Seafood supplier (Food COGS)" },
-  "easishoppe": { code: "7220", note: "EasiShoppe LP gas supply (Controllable OpEx)" },
-  "easi shoppe": { code: "7220", note: "EasiShoppe LP gas supply (Controllable OpEx)" },
-  "econo food": { code: "5010", note: "Wholesale foodservice supplier" },
-  "fampak (packaging)": { code: "5040", note: "Takeaway & delivery boxes, bags, and foil" },
-  "food lovers": { code: "5010", note: "Fresh produce & kitchen provisions" },
-  "foodserv": { code: "5010", note: "Foodservice distributor (Food COGS)" },
-  "fruit & veg co": { code: "5010", note: "Fresh fruit & vegetable produce (Food COGS)" },
-  "golden volk": { code: "5010", note: "Food supplier (Food COGS)" },
-  "kaap agri (stock/supplies)": { code: "5010", note: "Kitchen stock / agricultural supplies" },
-  "kekkel & kraai": { code: "5010", note: "Poultry & egg supplier (Food COGS)" },
-  "liquorshop": { code: "5030", note: "Alcoholic beverage top-up" },
-  "malan dairy": { code: "5010", note: "Dairy, cream, and milk products" },
-  "market liqour": { code: "5030", note: "Alcoholic beverage stock" },
-  "market liquor": { code: "5030", note: "Alcoholic beverage stock" },
-  "mybidfood bidfood": { code: "5010", note: "Broadline foodservice supplier" },
-  "oil and more": { code: "5010", note: "Cooking oils & fryer fats" },
-  "raimondi": { code: "5010", note: "Specialty food & deli supplier" },
-  "sasko": { code: "5010", note: "Bakery rolls, bread & flour products" },
-  "sir juice": { code: "5020", note: "Fresh fruit juices (Non-alcoholic beverage COGS)" },
-  "spar": { code: "5010", note: "Grocery top-up (Food COGS)" },
-  "ultra liquor": { code: "5030", note: "Primary liquor & bar stock supplier" },
-  "vector logistics": { code: "5010", note: "Spur central cold-chain & dry-goods distribution" },
-
-  "3at1 business c": { code: "7480", note: "Minor sundry business fee" },
-  "affrox": { code: "7220", note: "Afrox LP kitchen gas supply" },
-  "afrox": { code: "7220", note: "Afrox LP kitchen gas supply" },
-  "alligator uniforms": { code: "6230", note: "Moved from OPEX to Labour & People Costs (Staff Uniforms)" },
-  "build it": { code: "7320", note: "Hardware & general building maintenance" },
-  "core catering supplies": { code: "7330", note: "Cutlery, crockery & kitchen smallwares replacement" },
-  "cpu fixer": { code: "7410", note: "IT hardware support & store computer repairs" },
-  "crazy store": { code: "5050", note: "Moved from OPEX to COGS (Kids' meal novelties & promotional toys)" },
-  "kmsa distributors sandton": { code: "7480", note: "General distributor / office equipment supply" },
-  "market": { code: "5010", note: "CRITICAL: Moved from OPEX to Food COGS (Fresh market produce/meat; verify if any centre levy applies)" },
-  "skinz": { code: "7480", note: "Unverified vendor – confirm invoice for proper GL allocation" },
-  "staff transport": { code: "6220", note: "Moved from OPEX to Labour & People Costs (Night-shift staff transport)" },
-  "stationary depot": { code: "7430", note: "Till rolls, order books, and office stationery" },
-  "waltons": { code: "7430", note: "Office stationery supplies" },
-
-  "andre jacobs": { code: "7480", note: "Audit Flag: Verify if contractor maintenance (7320) or casual labour (6020)" },
-  "bank charges": { code: "7460", note: "Moved from NonOPEX to Controllable OpEx (Bank fees)" },
-  "beautiful bouqets": { code: "7040", note: "Table flowers & restaurant decor" },
-  "beautiful bouquets": { code: "7040", note: "Table flowers & restaurant decor" },
-  "berg coffee": { code: "5020", note: "Moved from NonOPEX to Beverage COGS (Coffee beans/supplies)" },
-  "clicks": { code: "6240", note: "First-aid box & staff medical supplies" },
-  "correction: intrest adjustment": { code: "8610", note: "Below-the-line bank interest adjustment" },
-  "fuel": { code: "7470", note: "Moved from NonOPEX to Controllable OpEx (Store fuel / generator diesel)" },
-  "hometree": { code: "7480", note: "Unverified vendor – confirm invoice category" },
-  "hs swartland sponsorship sponsor2027": { code: "7030", note: "Local school sports sponsorship (Local Store Marketing)" },
-  "immediate external payment: fi15191 sabino canyon": { code: "7480", note: "Unverified external payment – verify invoice" },
-  "interest charged": { code: "8610", note: "Below-the-line overdraft / loan interest" },
-  "la rochelle trust": { code: "7480", note: "Audit Flag: Verify if storage/property lease (8010) or consulting" },
-  "mica": { code: "7320", note: "Hardware & store repairs/maintenance" },
-  "newborn distribution": { code: "7480", note: "Unverified supplier – confirm if COGS or OpEx" },
-  "perronfm": { code: "7030", note: "Local radio advertising (Local Store Marketing)" },
-  "sars vat value added tax": { code: "BS-VAT", note: "CRITICAL: VAT settlement is a Balance Sheet liability, not a P&L expense" },
-  "spur advertising": { code: "7030", note: "Local Spur promotional materials / LSM" },
-  "swartland apteek": { code: "6240", note: "First-aid / pharmacy supplies for staff" },
-  "takealot": { code: "7480", note: "Online store equipment/sundries – verify if smallwares (7330)" },
-  "tip top locksm": { code: "7320", note: "Locksmith & premises maintenance" },
-  "uber": { code: "6220", note: "Moved from NonOPEX to Labour & People Costs (Staff shift transport)" },
-  "vectra chem": { code: "7340", note: "Moved from NonOPEX to Controllable OpEx (Cleaning chemicals)" },
-  "vps zen": { code: "7410", note: "Cloud server / web hosting subscription" },
-  "zen works website": { code: "7030", note: "Website management & digital marketing" },
-
-  "adelle labour": { code: "6020", note: "Store operational wages" },
-  "advance x": { code: "6020", note: "Primary payroll batch disbursement (FOH/BOH wages)" },
-  "j durrheim": { code: "6020", note: "Staff remuneration / shift wages" },
-  "lwandile cwayi": { code: "6020", note: "Staff wages" },
-  "novus promos": { code: "6040", note: "Administration, compliance & digital marketing retainer" },
-  "sky main capitec": { code: "6020", note: "Payroll transfer / staff wages" },
-  "staff incentives": { code: "6050", note: "Performance & shift incentives" },
-  "staff salaries": { code: "6010", note: "Management salaries" },
-  "staff wages": { code: "6020", note: "Casual / weekly FOH & BOH wages" },
-  "uif": { code: "6110", note: "SARS UIF statutory payroll contribution" },
-
-  "mfrf one": { code: "8040", note: "Commercial / retirement fund debit order" },
-  "momentum pd3758": { code: "8040", note: "Momentum commercial / group policy debit order" },
-  "momentum pd8160": { code: "8040", note: "Momentum commercial / group policy debit order" },
-  "pilot": { code: "7410", note: "Pilot POS software monthly licence" },
-  "spur adv adv fee": { code: "7020", note: "Spur National Marketing Fund contribution" },
-  "spur group2700 lms": { code: "6240", note: "Spur Learning Management System (staff training)" },
-  "spur groupfranch fee": { code: "7010", note: "Spur Franchise Royalty fee" },
-  "spurfound donations ftf": { code: "7490", note: "Spur Foundation / Full Tummy Fund charity donation (Non-VAT; Section 18A tracking)" },
-  "yutiliti netcash": { code: "7410", note: "Netcash / Yutiliti debit order & software fee" }
+const LEGACY_CODE_MAP = {
+  "7485": "7490"
 };
 
-const SAMPLE_CSV_DATA = "Income,,COGS,,OPEX,,NonOPEX,,Labour,,Debit Orders,\nABSA BANK LSSwarTerugbt26/10,3000,Britos,5800,3AT1 BUSINESS C,10,Andre Jacobs,5000,Adelle Labour,4883,Mfrf One,3695.95\nCard Sales,1876264.1899999997,Britos Meat,2800,Affrox,2531,Bank Charges,674,Advance X,154927.99,Momentum Pd3758,535.9\nCorrection: Immediate Payment: 0,21700,Checkers,51996.32999999999,Alligator Uniforms,3054.13,Beautiful Bouqets,200,J Durrheim,6500,Momentum Pd8160,1861.41\nPty Card Merch,2000,Coca Cola,16030.76,Build It,1556,Beautiful Bouquets,200,Lwandile Cwayi,3031.97,,\nTable Mount GH,2090,DeliCo,37802.99,Core Catering Supplies,2997.45,Berg Coffee,1850,Novus Promos,15000,,\nYd Auto,4335.87,Die Visfabriek Capt Town,331.9,CPU Fixer,6680,CLICKS,93.98,Sky Main Capitec,12400,Pilot,1633\n,,Easishoppe,21996.100000000002,Crazy Store,589.89,Correction: Intrest Adjustment,7.87,Staff Incentives,1200,Spur Adv Adv Fee,71466.82\n,,Econo Food,20574.9,Kmsa Distributors Sandton,2400,Fuel,7520.25,Staff Salaries,55120.22,Spur Group2700 Lms,776.25\n,,Fampak (Packaging),6391.6,Market,242171.95,Hometree,1000,Staff Wages,13059.84,Spur Groupfranch Fee,89333.52\n,,Food Lovers,10076.62,Skinz,718.75,HS Swartland Sponsorship Sponsor2027,2700,UIF,4157.88,Spurfound Donations Ftf,447\n,,FoodServ,8474.72,Staff Transport,12170,Immediate External Payment: FI15191 Sabino Canyon,2400,,,,\n,,Fruit & Veg Co,40657.71000000001,Stationary Depot,9541.39,Interest Charged,2713.1400000000003,,,Yutiliti Netcash,1599\n,,Golden Volk,7080,Waltons,144.5,La Rochelle Trust,7500,,,,\n,,KAAP AGRI (Stock/Supplies),309.97,,,Mica,2689.38,,,,\n,,Kekkel & Kraai,2401.9700000000003,,,NewBorn Distribution,1205.49,,,,\n,,LiquorShop,281.38,,,PerronFM,5940,,,,\n,,Malan Dairy,8212.720000000001,,,Sars Vat Value Added Tax,122760.82,,,,\n,,Market Liqour,6264.73,,,Spur Advertising,8529.26,,,,\n,,Mybidfood Bidfood,14221.099999999999,,,Swartland Apteek,35.3,,,,\n,,Oil and More,3931.34,,,Takealot,1175,,,,\n,,Raimondi,2478.7000000000003,,,Tip Top Locksm,170,,,,\n,,Sasko,14940.06,,,UBER,4287.489999999999,,,,\n,,Sir Juice,1222.81,,,Vectra Chem,2000,,,,\n,,Spar,274.97,,,VPS Zen,345,,,,\n,,Ultra Liquor,31791.78,,,Zen Works Website,2000,,,,\n,,Vector Logistics,511844.13,,,,,,,,\n,,,,,,,,,,,\n,1909390.0599999998,,828189.2899999998,,284565.06,,182996.97999999998,,270280.9,,208046.77000000002\n,,,0.43374547052999735,,0.14903453514364687,,0.095840543,,0.141553528,,0.10895980572979418\n";
+function migrateLegacyCode(code) {
+  const c = String(code || "").trim();
+  if (!c) return "7480";
+  if (LEGACY_CODE_MAP[c]) return LEGACY_CODE_MAP[c];
+  return ACCOUNT_MAP[c] ? c : "7480";
+}
+
+function normKey(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+// Built-in South African Spur Vendor Rules (checked after user customRules)
+const BUILTIN_VENDOR_RULES = [
+  { test: /spurfound|spur\s*foundation|full\s*tummy|ftf/i, code: "7490", note: "Auto-mapped: Spur Foundation / Full Tummy Fund (Non-Vatable)" },
+  { test: /easishoppe|lp\s*gas|afrox|easigas/i, code: "7220", note: "Auto-mapped: LP Gas & Kitchen Fuel" },
+  { test: /alligator\s*uniform/i, code: "6230", note: "Auto-mapped: Staff Uniforms & Kitchen PPE" },
+  { test: /uber|bolt|staff\s*transport|shuttle/i, code: "6220", note: "Auto-mapped: Staff Transport & Late-Shift Shuttles" },
+  { test: /\blms\b|spur\s*academy|training/i, code: "6240", note: "Auto-mapped: Staff Training & LMS" },
+  { test: /spur\s*royalt|franchise\s*royalt/i, code: "7010", note: "Auto-mapped: Spur Franchise Royalties" },
+  { test: /national\s*marketing|spur\s*advertising/i, code: "7020", note: "Auto-mapped: Spur National Marketing Fund" },
+  { test: /bidfood|sirloin|karan\s*beef|mccain|tiger\s*brands|crown\s*national/i, code: "5010", note: "Auto-mapped: Food COGS Supplier" },
+  { test: /coca[\s-]*cola|\babi\b|\bsab\b|distell|heineken|kwv/i, code: "5020", note: "Auto-mapped: Beverage & Liquor COGS Supplier" },
+  { test: /fruit\s*&?\s*veg|fresh\s*produce|market\s*produce/i, code: "5030", note: "Auto-mapped: Fresh Produce COGS" },
+  { test: /clover|parmalat|lancewood|ciro|coffee\s*beans|bakery/i, code: "5040", note: "Auto-mapped: Dairy, Bakery & Coffee Beans" },
+  { test: /detpak|huhtamaki|packaging/i, code: "5050", note: "Auto-mapped: Takeaway Packaging" },
+  { test: /rentokil|flick|pest\s*control|grease\s*trap/i, code: "7320", note: "Auto-mapped: Pest Control & Grease Trap" },
+  { test: /steiner|initial\s*hygiene|cleaning|chemical/i, code: "7310", note: "Auto-mapped: Cleaning & Hygiene" },
+  { test: /fidelity|adt|g4s|security|armed\s*response/i, code: "7330", note: "Auto-mapped: Security & Armed Response" },
+  { test: /samro|sampra|dstv|multichoice/i, code: "7440", note: "Auto-mapped: Music & TV Licences" },
+  { test: /pilot\s*software|pilot\s*pos/i, code: "7420", note: "Auto-mapped: POS Software & IT" },
+  { test: /santam|hollard|outsurance|bryte|insurance/i, code: "8110", note: "Auto-mapped: Commercial Insurance" },
+  { test: /sars\s*vat|vat\s*201|vat\s*payment/i, code: "BS-VAT", note: "Auto-mapped: SARS VAT Control (Balance Sheet)" },
+  { test: /loan\s*repayment|shareholder\s*loan|director\s*loan/i, code: "BS-LOAN", note: "Auto-mapped: Loan Repayment (Balance Sheet)" }
+];
+
+function classifyVendorDefault(vendor, origSection) {
+  const vRaw = String(vendor || "").trim();
+  const vNorm = normKey(vRaw);
+  const sec = String(origSection || "").trim();
+
+  // 1. Check user-saved custom rules first
+  if (typeof customRules === "object" && customRules !== null && vNorm) {
+    if (customRules[vNorm] && customRules[vNorm].code) {
+      const c = migrateLegacyCode(customRules[vNorm].code);
+      return {
+        code: c,
+        status: customRules[vNorm].confirmed ? "Mapped (Confirmed)" : "Mapped (Custom Rule)",
+        note: customRules[vNorm].note || "Matched saved vendor rule"
+      };
+    }
+    for (const [ruleKey, ruleObj] of Object.entries(customRules)) {
+      if (ruleKey.length >= 4 && vNorm.includes(ruleKey) && ruleObj && ruleObj.code) {
+        const c = migrateLegacyCode(ruleObj.code);
+        return {
+          code: c,
+          status: ruleObj.confirmed ? "Mapped (Confirmed)" : "Mapped (Custom Rule)",
+          note: ruleObj.note || `Matched custom rule "${ruleObj.vendor || ruleKey}"`
+        };
+      }
+    }
+  }
+
+  // 2. Check built-in Spur vendor patterns
+  for (let i = 0; i < BUILTIN_VENDOR_RULES.length; i++) {
+    const r = BUILTIN_VENDOR_RULES[i];
+    if (r.test.test(vRaw)) {
+      const targetAcc = ACCOUNT_MAP[r.code];
+      const sameSec =
+        (sec === "Income" && targetAcc && targetAcc.sec === "REV") ||
+        (sec === "COGS" && targetAcc && targetAcc.sec === "COGS") ||
+        (sec === "Labour" && targetAcc && targetAcc.sec === "LABOUR") ||
+        (sec === "OPEX" && targetAcc && targetAcc.sec === "OPEX") ||
+        (sec === "Debit Orders" && targetAcc && targetAcc.sec === "OCC") ||
+        (sec === "NonOPEX" && targetAcc && targetAcc.sec === "BELOW");
+      return {
+        code: r.code,
+        status: sameSec ? "Retained in Category" : "Reclassified Across Sections",
+        note: r.note
+      };
+    }
+  }
+
+  // 3. Keyword scan across COA
+  for (let i = 0; i < COA.length; i++) {
+    const row = COA[i];
+    if (!row.code || !row.keywords) continue;
+    const kwList = row.keywords.split(",").map(k => k.trim().toLowerCase()).filter(Boolean);
+    for (let j = 0; j < kwList.length; j++) {
+      if (kwList[j].length >= 4 && vNorm.includes(kwList[j])) {
+        return {
+          code: row.code,
+          status: "Mapped (Keyword Match)",
+          note: `Matched keyword "${kwList[j]}" → ${row.code} ${row.name}`
+        };
+      }
+    }
+  }
+
+  // 4. Section defaults when unrecognised
+  if (sec === "Income") {
+    return { code: "4010", status: "Retained in Category", note: "Default Income → 4010 Food & Beverage Sales" };
+  }
+  if (sec === "COGS") {
+    return { code: "5010", status: "Retained in Category", note: "Default COGS → 5010 Food Cost of Sales" };
+  }
+  if (sec === "Labour") {
+    return { code: "6020", status: "Needs Review", note: "Unrecognised Labour vendor — verify BOH vs FOH vs Management" };
+  }
+  if (sec === "Debit Orders") {
+    return { code: "8010", status: "Needs Review", note: "Unrecognised Debit Order — verify Rent vs Insurance vs Equipment Lease" };
+  }
+  if (sec === "NonOPEX") {
+    return { code: "8510", status: "Needs Review", note: "Unrecognised Non-OPEX item — verify Finance Cost vs Balance Sheet" };
+  }
+
+  return {
+    code: "7480",
+    status: "Needs Review",
+    note: "Unmapped vendor — confirm suggested GL account or reassign"
+  };
+}
