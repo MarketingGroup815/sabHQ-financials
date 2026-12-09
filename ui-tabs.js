@@ -27,10 +27,13 @@ function renderAll() {
   const metaEl = document.getElementById("activeReportMeta");
   if (metaEl) {
     const periodText = activeReport.period ? `Period: ${activeReport.period}` : "Working Draft";
+    const coaTag = (typeof isNewCoaPeriod === "function" && !isNewCoaPeriod(activeReport.period))
+      ? "Pre-Nov 2026 COA"
+      : "2026 USAR COA";
     const statusText = Math.abs(fin.reconDiff) < 0.01
       ? "Cashbook Reconciled (R 0.00 Diff)"
       : `Cashbook Variance: ${fmtZar(fin.reconDiff)}`;
-    metaEl.textContent = `${activeReport.name} • ${periodText} • ${statusText}`;
+    metaEl.textContent = `${activeReport.name} • ${periodText} • ${coaTag} • ${statusText}`;
   }
 
   const periodInput = document.getElementById("reportPeriodInput");
@@ -52,7 +55,7 @@ function renderAll() {
     inpPilotCogs.value = Number(activeReport.pilotCogsExVat || 0).toFixed(2);
   }
   if (rentPreviewEl) {
-    const calcRent = Number(activeReport.pilotTurnoverExVat || 0) * 0.07;
+    const calcRent = Math.round(Number(activeReport.pilotTurnoverExVat || 0) * 0.07 * 100) / 100;
     rentPreviewEl.textContent = activeReport.pilotMode
       ? `Pilot Active • Base Rent (8010 @ 7%): ${fmtZar(calcRent)}`
       : `Base Rent (8010) auto-calculates at 7.0% (${fmtZar(calcRent)}) when Pilot Mode is ON`;
@@ -91,7 +94,7 @@ function renderKpiCards(fin, reviewCount) {
     <div class="kpi-card">
       <div class="kpi-title">Net Turnover (4000–4999)</div>
       <div class="kpi-value">${fmtZar(fin.netTurnover)}</div>
-      <div class="kpi-sub">${fin.pilotActive ? "Pilot POS Turnover (Excl. VAT)" : (fin.vatMode === "EXCL" ? "15% VAT Stripped" : "Cashbook Inflows")}</div>
+      <div class="kpi-sub">${fin.pilotActive ? "Pilot POS Turnover (Excl. VAT)" : "Cashbook Inflows"}</div>
     </div>
     <div class="kpi-card blue">
       <div class="kpi-title">Gross Profit (GP)</div>
@@ -163,11 +166,14 @@ function renderPnlTab(fin) {
   const tbody = document.getElementById("pnlTableBody");
   if (!tbody) return;
 
+  const hideZeroEl = document.getElementById("chkHideZero");
+  const hideZero = hideZeroEl ? Boolean(hideZeroEl.checked) : true;
+
   const subEl = document.getElementById("pnlSubtitle");
   if (subEl) {
     subEl.textContent = fin.pilotActive
-      ? `Pilot POS Mode Active (Excl. VAT Turnover & COGS + 7.0% Base Rent) • Zero-value (R 0.00) GL accounts automatically excluded`
-      : `2026 Spur USAR Income Statement (${fin.vatMode === "EXCL" ? "VAT Exclusive" : "VAT Inclusive"}) • Zero-value (R 0.00) GL accounts automatically excluded`;
+      ? "Pilot POS Mode Active (Manual Excl. VAT Turnover & COGS + 7.0% Base Rent) • Balance Sheet & Excluded lines removed"
+      : "2026 Spur USAR Income Statement • Balance Sheet VAT, CapEx, Loans & Excluded lines removed";
   }
 
   const subValues = {
@@ -196,17 +202,21 @@ function renderPnlTab(fin) {
     }
 
     if (row.code) {
+      if (fin.pilotActive && (row.sec === "REV" || row.sec === "COGS") && row.code !== "4010" && row.code !== "5010") {
+        return;
+      }
+
       const amt = fin.accTotals[row.code] || 0;
-      // Strictly exclude all R 0.00 GL accounts from the Income Statement
-      if (Math.abs(amt) < 0.005) return;
+      const vendors = fin.accVendors[row.code] || [];
+      const cnt = vendors.length;
+
+      if (hideZero && Math.abs(amt) < 0.005 && cnt === 0) return;
 
       if (pendingHeader) {
         html += `<tr class="sec-header"><td colspan="5">${escapeHtml(pendingHeader.label)}</td></tr>`;
         pendingHeader = null;
       }
 
-      const vendors = fin.accVendors[row.code] || [];
-      const cnt = vendors.length;
       const isExpanded = expandedAccounts.has(row.code);
 
       let drilldownHtml = "";
@@ -244,7 +254,6 @@ function renderPnlTab(fin) {
         <td class="num" style="color:var(--qb-text-secondary);">${fmtPct(amt, fin.netTurnover)}</td>
       </tr>`;
     } else {
-      // Clear any empty section header that had zero active GL lines
       pendingHeader = null;
 
       const val = subValues[row.key] || 0;
@@ -273,7 +282,6 @@ function renderBridgeTable(fin) {
   const pilotAdj = fin.pilotActive
     ? (fin.pilotTurnover - fin.pilotCogs - (fin.pilotBaseRent || 0))
     : 0;
-  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + pilotAdj;
 
   const rows = [
     {
@@ -292,6 +300,12 @@ function renderBridgeTable(fin) {
       label: "Less: Capital Expenditure & Fit-Out (BS-CAP)",
       val: -fin.bsCap,
       driver: "Balance Sheet fixed asset additions removed from P&L",
+      cls: ""
+    },
+    {
+      label: "Less: Loan Repayments & Shareholder Accounts (BS-LOAN)",
+      val: -fin.bsLoan,
+      driver: "Balance Sheet loan and shareholder movements removed from P&L",
       cls: ""
     },
     {
@@ -325,6 +339,46 @@ window.toggleExpandAccount = function(code) {
   if (expandedAccounts.has(code)) expandedAccounts.delete(code);
   else expandedAccounts.add(code);
   renderPnlTab(computeFinancials());
+};
+
+window.confirmReviewItemWithSuggestedGl = function(item, selEl) {
+  if (!item) return;
+  const chosenCode = selEl && selEl.value ? selEl.value : item.code;
+  if (!chosenCode) return;
+
+  item.code = chosenCode;
+  item.autoMatched = true;
+  item.confirmedReview = true;
+  item.manualOverride = true;
+
+  const acc = ACCOUNT_MAP[chosenCode];
+  const baseNote = chosenCode === "EXCLUDE"
+    ? "Confirmed & excluded from P&L"
+    : `Confirmed mapping → ${chosenCode} (${acc ? acc.name : chosenCode})`;
+  item.note = isItemAmountEdited(item)
+    ? `${baseNote} | [Amount edited from ${fmtZar(item.originalAmount)} to ${fmtZar(item.amount)}]`
+    : baseNote;
+
+  const allowNewCoaRule = typeof isNewCoaPeriod !== "function" || isNewCoaPeriod(activeReport.period);
+  if (allowNewCoaRule && !item.isVarianceRow && !item.isSplitChild && !item.isManualLine && item.vendor) {
+    const vKey = normKey(item.vendor);
+    if (vKey) {
+      customRules[vKey] = {
+        vendor: item.vendor,
+        code: chosenCode,
+        confirmed: true,
+        note: baseNote
+      };
+      persistRules();
+    }
+  }
+
+  autoSaveActiveState();
+  renderAll();
+  if (typeof showQbVendorBatchPrompt === "function") {
+    showQbVendorBatchPrompt(item, chosenCode);
+  }
+  showToast(`Confirmed "${item.vendor}" → ${chosenCode}${acc ? " (" + acc.name + ")" : ""}`);
 };
 
 function renderAuditTab(fin) {
@@ -387,7 +441,7 @@ function renderAuditTab(fin) {
       : "";
 
     const displayNote = isPilotSuppressed
-      ? `Replaced by Pilot POS (Select a different GL code here to override)`
+      ? "Replaced by Pilot POS (Select a different GL code here to override)"
       : item.note;
 
     const effectiveSelectCode = isPilotSuppressed ? "EXCLUDE" : item.code;
@@ -534,15 +588,20 @@ window.onChangeItemCode = function(itemId, newCode) {
     ? `${baseNote} | [Amount edited from ${fmtZar(item.originalAmount)} to ${fmtZar(item.amount)}]`
     : baseNote;
 
-  if (!item.isVarianceRow && !item.isSplitChild && !item.isManualLine) {
-    customRules[normKey(item.vendor)] = {
-      vendor: item.vendor,
-      code: newCode,
-      confirmed: true,
-      note: baseNote
-    };
-    persistRules();
+  const allowNewCoaRule = typeof isNewCoaPeriod !== "function" || isNewCoaPeriod(activeReport.period);
+  if (allowNewCoaRule && !item.isVarianceRow && !item.isSplitChild && !item.isManualLine && item.vendor) {
+    const vKey = normKey(item.vendor);
+    if (vKey) {
+      customRules[vKey] = {
+        vendor: item.vendor,
+        code: newCode,
+        confirmed: true,
+        note: baseNote
+      };
+      persistRules();
+    }
   }
+
   autoSaveActiveState();
   renderAll();
   if (typeof showQbVendorBatchPrompt === "function") {
@@ -585,7 +644,8 @@ function applyTemplateToDraft(tplId) {
   const tpl = splitTemplates[tplId];
   if (!parent || !tpl) return;
 
-  splitDraftRows = computeRowsFromTemplate(tpl, parent.vendor, parent.amount);
+  const applyNewCoa = typeof isNewCoaPeriod !== "function" || isNewCoaPeriod(activeReport.period);
+  splitDraftRows = computeRowsFromTemplate(tpl, parent.vendor, parent.amount, applyNewCoa);
   const hintEl = document.getElementById("splitTemplateLoadedHint");
   if (hintEl) hintEl.textContent = `Loaded template: ${tpl.name}`;
   renderSplitModal();
@@ -606,8 +666,9 @@ window.openSplitModal = function(itemId) {
   if (nameInput) nameInput.value = matchedTpl ? matchedTpl.name : `${parent.vendor} Split`;
 
   const hintEl = document.getElementById("splitTemplateLoadedHint");
+  const applyNewCoa = typeof isNewCoaPeriod !== "function" || isNewCoaPeriod(activeReport.period);
   if (matchedTpl) {
-    splitDraftRows = computeRowsFromTemplate(matchedTpl, parent.vendor, parent.amount);
+    splitDraftRows = computeRowsFromTemplate(matchedTpl, parent.vendor, parent.amount, applyNewCoa);
     if (hintEl) hintEl.textContent = `Auto-loaded saved template: ${matchedTpl.name}`;
   } else {
     if (hintEl) hintEl.textContent = "";
@@ -721,7 +782,9 @@ function saveCurrentSplitAsTemplate() {
     const rawDesc = String(r.vendor).trim();
     const cleanSuffix = rawDesc.replace(parentPrefixRegex, "").trim();
     const amt = Math.round((Number(r.amount) || 0) * 100) / 100;
-    const pct = Math.abs(totalDraft) > 0.005 ? Number(((amt / totalDraft) * 100).toFixed(4)) : Number((100 / validRows.length).toFixed(4));
+    const pct = Math.abs(totalDraft) > 0.005
+      ? Number(((amt / totalDraft) * 100).toFixed(4))
+      : Number((100 / validRows.length).toFixed(4));
     return {
       suffix: cleanSuffix || rawDesc,
       code: r.code,
@@ -766,7 +829,10 @@ function applySplitModal() {
 
   const allocated = Math.round(validRows.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
   const remaining = Math.round((parent.amount - allocated) * 100) / 100;
-  const isBalanced = Math.abs(remaining) < 0.005;
+  if (Math.abs(remaining) >= 0.005) {
+    alert(`Split lines must equal the original transaction amount (${fmtZar(parent.amount)}). Current allocated total is ${fmtZar(allocated)} (Remaining: ${fmtZar(remaining)}). Use the "Fill" button to balance.`);
+    return;
+  }
 
   const baseId = parent.id.replace(/[a-z]+$/i, "");
   const existingIds = new Set(activeReport.items.map(x => x.id));
@@ -785,7 +851,7 @@ function applySplitModal() {
       csvRow: parent.csvRow,
       vendor: String(r.vendor).trim(),
       amount: amt,
-      originalAmount: isBalanced ? amt : (i === 0 ? Math.round((amt + remaining) * 100) / 100 : amt),
+      originalAmount: amt,
       code: r.code,
       note: `Split from ${parent.id} (${parent.vendor}, Orig: ${fmtZar(parent.amount)}) → ${r.code} (${acc ? acc.name : r.code})`,
       autoMatched: true,
@@ -801,7 +867,7 @@ function applySplitModal() {
   activeSplitParentId = null;
   autoSaveActiveState();
   renderAll();
-  showToast(`Split into ${newItems.length} audit lines`);
+  showToast(`Split into ${newItems.length} balanced audit lines`);
 }
 
 function openAddLineModal() {
