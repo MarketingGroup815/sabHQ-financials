@@ -1,12 +1,45 @@
 // ============================================================================
 // 9. QUICK-APPROVE REVIEW TICKS, 7% BASE RENT, CATEGORIZED DROPDOWNS & EXPORTS
 // ============================================================================
-(function installPilotBaseRentHook() {
-  if (window.__sabinoPilotBaseRentHooked) return;
-  window.__sabinoPilotBaseRentHooked = true;
+(function installFinancialHooks() {
+  if (window.__sabinoFinancialHooksInstalled) return;
+  window.__sabinoFinancialHooksInstalled = true;
 
-  function applyPilotBaseRent(fin, rep) {
+  function applyPostComputeHooks(fin, rep) {
     if (!fin) return fin;
+
+    // 1. Preserve confirmed "Needs Review" items across renderAll() recomputations
+    if (rep && Array.isArray(rep.items)) {
+      let reviewCount = 0;
+      rep.items.forEach(item => {
+        if (!item) return;
+        const suppressed = typeof window.isItemSuppressedByPilot === "function" && window.isItemSuppressedByPilot(rep, item);
+        if (suppressed) return;
+
+        const vKey = typeof normKey === "function"
+          ? normKey(item.vendor || "")
+          : String(item.vendor || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        const savedRule = (typeof customRules === "object" && customRules && vKey) ? customRules[vKey] : null;
+        const hasConfirmedRule = Boolean(savedRule && typeof savedRule === "object" && savedRule.confirmed);
+
+        if (item.confirmedReview || hasConfirmedRule) {
+          item.confirmedReview = true;
+          if (savedRule && savedRule.code && !item.isSplitChild) {
+            item.code = savedRule.code;
+          }
+          item._status = "Mapped (Confirmed)";
+        }
+
+        if (/Needs Review/i.test(item._status || "")) {
+          reviewCount++;
+        }
+      });
+
+      if (typeof fin.needsReviewCount === "number") fin.needsReviewCount = reviewCount;
+      if (typeof fin.reviewCount === "number") fin.reviewCount = reviewCount;
+    }
+
+    // 2. Auto-calculate Base Rent (8010) at 7.0% of Pilot Turnover Excl. VAT
     const isPilotRentActive = Boolean(
       fin.pilotActive &&
       rep &&
@@ -50,7 +83,7 @@
     const origComputeForRep = window.computeFinancialsForReport;
     window.computeFinancialsForReport = function(rep) {
       const fin = origComputeForRep.apply(this, arguments);
-      return applyPilotBaseRent(fin, rep);
+      return applyPostComputeHooks(fin, rep);
     };
   }
 
@@ -58,7 +91,7 @@
     const origCompute = window.computeFinancials;
     window.computeFinancials = function() {
       const fin = origCompute.apply(this, arguments);
-      return applyPilotBaseRent(fin, typeof activeReport !== "undefined" ? activeReport : null);
+      return applyPostComputeHooks(fin, typeof activeReport !== "undefined" ? activeReport : null);
     };
   }
 })();
@@ -69,6 +102,8 @@ function confirmReviewItemWithSuggestedGl(item, selEl) {
   if (!chosenCode) return;
 
   item.code = chosenCode;
+  item.confirmedReview = true;
+  item.manualOverride = true;
   item._status = "Mapped (Confirmed)";
   if (item.note && /Needs Review|Unmapped/i.test(item.note)) {
     item.note = item.note.replace(/\b(Needs Review|Unmapped)\b/gi, "Confirmed").trim();
@@ -83,6 +118,7 @@ function confirmReviewItemWithSuggestedGl(item, selEl) {
       customRules[vKey] = {
         vendor: item.vendor,
         code: chosenCode,
+        confirmed: true,
         note: `Confirmed rule (${acc ? acc.name : chosenCode})`
       };
       if (typeof persistRules === "function") persistRules();
@@ -101,7 +137,9 @@ function findAuditItemForTableRow(tr) {
   if (!tr || typeof activeReport === "undefined" || !activeReport || !Array.isArray(activeReport.items)) {
     return null;
   }
-  const attrOwner = tr.hasAttribute("data-id") || tr.hasAttribute("data-item-id")
+
+  // 1. Check data-id / data-item-id on row or any child element (select, button, td)
+  const attrOwner = (tr.hasAttribute("data-id") || tr.hasAttribute("data-item-id"))
     ? tr
     : tr.querySelector("[data-id], [data-item-id]");
   const directId = attrOwner ? (attrOwner.getAttribute("data-id") || attrOwner.getAttribute("data-item-id")) : "";
@@ -110,12 +148,25 @@ function findAuditItemForTableRow(tr) {
     if (byAttr) return byAttr;
   }
 
+  // 2. Check inline handler attributes (onchange / onclick) in row HTML for exact item.id
+  const rowHtml = tr.innerHTML || "";
+  for (let i = 0; i < activeReport.items.length; i++) {
+    const candidate = activeReport.items[i];
+    if (!candidate || candidate.id === undefined || candidate.id === null) continue;
+    const idStr = String(candidate.id);
+    if (rowHtml.includes(`'${idStr}'`) || rowHtml.includes(`"${idStr}"`)) {
+      return candidate;
+    }
+  }
+
+  // 3. Check first cell text against item.id
   const firstCellText = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : "";
   if (firstCellText) {
     const byId = activeReport.items.find(x => String(x.id) === firstCellText);
     if (byId) return byId;
   }
 
+  // 4. Fallback: match vendor string on Needs Review items
   const rowText = tr.textContent || "";
   return activeReport.items.find(x =>
     /Needs Review/i.test(x._status || "") &&
@@ -135,13 +186,13 @@ function enhanceVendorReviewRows() {
     tr.dataset.reviewTickAdded = "1";
 
     const item = findAuditItemForTableRow(tr);
-    const isSuppressed = item && typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
+    if (!item) return;
+
+    const isSuppressed = typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
     if (isSuppressed) return;
 
-    const needsReview = item
-      ? /Needs Review/i.test(item._status || "")
-      : /Needs Review/i.test(tr.textContent || "");
-    if (!needsReview || !item) return;
+    const needsReview = /Needs Review/i.test(item._status || "") && !item.confirmedReview;
+    if (!needsReview) return;
 
     const sel = tr.querySelector("select");
     if (!sel || sel.parentElement.querySelector(".btn-approve-review")) return;
