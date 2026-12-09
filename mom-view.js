@@ -3,6 +3,84 @@
 // ============================================================================
 const MOM_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+// Exact finalized Oct 2026 baseline matching Sabino_Canyon_Spur_Financial_FY2026_2027.xlsx
+const LOCKED_MOM_BASELINES = {
+  "2026-10": {
+    label: "Locked Oct 2026 Baseline (Original Report)",
+    accTotals: {
+      "4010": 1632746.83,
+      "5010": 612906.15,
+      "6010": 55120.22,
+      "6020": 224289.17,
+      "6040": 23000.00,
+      "6050": 5066.67,
+      "6060": 4157.88,
+      "6070": 5000.00,
+      "6080": 16457.49,
+      "6090": 3054.13,
+      "6100": 905.53,
+      "7010": 89333.52,
+      "7020": 71466.82,
+      "7030": 19169.26,
+      "7040": 400.00,
+      "7210": 82479.00,
+      "7220": 24527.10,
+      "7230": 10309.12,
+      "7310": 2400.00,
+      "7320": 5590.38,
+      "7330": 2997.45,
+      "7340": 2000.00,
+      "7410": 11257.00,
+      "7420": 9695.89,
+      "7430": 5000.00,
+      "7450": 674.00,
+      "7460": 7520.25,
+      "7480": 10618.75,
+      "7490": 447.00,
+      "8010": 114292.28,
+      "8060": 6093.26,
+      "8520": 2721.01
+    },
+    netTurnover: 1632746.83,
+    totalCogs: 612906.15,
+    grossProfit: 1019840.68,
+    totalLabour: 337051.09,
+    primeCost: 949957.24,
+    totalOpex: 355885.54,
+    controllableProfit: 326904.05,
+    totalOccupancy: 120385.54,
+    ebitda: 206518.51,
+    totalBelow: 2721.01,
+    netProfitBeforeTax: 203797.50,
+    netCashSurplus: 203797.50
+  }
+};
+
+function buildBaselineFin(ym) {
+  const b = LOCKED_MOM_BASELINES[ym];
+  if (!b) return null;
+  const accTotals = {};
+  COA.forEach(row => {
+    if (row.code) accTotals[row.code] = Number(b.accTotals[row.code] || 0);
+  });
+  return {
+    pilotActive: true,
+    accTotals,
+    netTurnover: b.netTurnover,
+    totalCogs: b.totalCogs,
+    grossProfit: b.grossProfit,
+    totalLabour: b.totalLabour,
+    primeCost: b.primeCost,
+    totalOpex: b.totalOpex,
+    controllableProfit: b.controllableProfit,
+    totalOccupancy: b.totalOccupancy,
+    ebitda: b.ebitda,
+    totalBelow: b.totalBelow,
+    netProfitBeforeTax: b.netProfitBeforeTax,
+    netCashSurplus: b.netCashSurplus
+  };
+}
+
 function formatShortYm(ym) {
   if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || "";
   const [yyyy, mm] = ym.split("-");
@@ -43,6 +121,9 @@ function ensureMomFyOptions() {
     if (s && s.period) years.add(getFyStartYearForYm(s.period));
   });
   Object.keys(momSlotOverrides || {}).forEach(ym => {
+    years.add(getFyStartYearForYm(ym));
+  });
+  Object.keys(LOCKED_MOM_BASELINES).forEach(ym => {
     years.add(getFyStartYearForYm(ym));
   });
   if (years.size === 0) years.add(getFyStartYearForYm(""));
@@ -91,14 +172,22 @@ function buildMomColumns(fyDef) {
     let sourceLabel = "";
     const overrideId = (momSlotOverrides || {})[ym];
 
-    if (overrideId === "__NONE__") {
-      chosenRep = null;
-    } else if (overrideId === "__ACTIVE__" && activeReport) {
+    if (overrideId === "__ACTIVE__" && activeReport) {
       chosenRep = activeReport;
       sourceLabel = activeReport.name;
     } else if (overrideId && savedSnapshots[overrideId]) {
       chosenRep = savedSnapshots[overrideId];
       sourceLabel = chosenRep.name;
+    } else if (LOCKED_MOM_BASELINES[ym]) {
+      const baseFin = buildBaselineFin(ym);
+      if (baseFin) {
+        monthFins[ym] = {
+          report: null,
+          fin: baseFin,
+          sourceLabel: LOCKED_MOM_BASELINES[ym].label
+        };
+      }
+      return;
     } else if (activeReport && activeReport.period === ym) {
       chosenRep = activeReport;
       sourceLabel = activeReport.name;
@@ -170,14 +259,27 @@ function isMomExcludedSection(row) {
   return false;
 }
 
+function ensureMomSlotsContainer() {
+  let slotContainer = document.getElementById("momSlotsGrid") || document.getElementById("momSlotAssignment");
+  if (!slotContainer) {
+    const momPanel = document.getElementById("tab-mom");
+    const tableWrap = momPanel ? momPanel.querySelector(".table-wrap") : null;
+    if (tableWrap && tableWrap.parentNode) {
+      slotContainer = document.createElement("div");
+      slotContainer.id = "momSlotsGrid";
+      tableWrap.parentNode.insertBefore(slotContainer, tableWrap);
+    }
+  }
+  return slotContainer;
+}
+
 function renderMomTab() {
   const fyDef = ensureMomFyOptions();
   const { cols, monthFins } = buildMomColumns(fyDef);
   const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
   const showPct = Boolean((document.getElementById("chkMomShowPct") || {}).checked);
 
-  // Render month-slot assignment cards
-  const slotContainer = document.getElementById("momSlotsGrid") || document.getElementById("momSlotAssignment");
+  const slotContainer = ensureMomSlotsContainer();
   if (slotContainer) {
     const snapOptions = Object.values(savedSnapshots || {});
     slotContainer.innerHTML = fyDef.months.map(ym => {
@@ -190,7 +292,6 @@ function renderMomTab() {
       snapOptions.forEach(s => {
         opts += `<option value="${escapeHtml(s.id)}" ${curOverride === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`;
       });
-      opts += `<option value="__NONE__" ${curOverride === "__NONE__" ? "selected" : ""}>— Leave Empty —</option>`;
 
       return `<div class="mom-slot-card ${entry ? "filled" : ""}" style="background:${entry ? "#f0fdf4" : "#f8fafc"}; border:1px solid ${entry ? "#bbf7d0" : "#d4d7dc"}; border-radius:6px; padding:8px 10px;">
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:5px;">
@@ -238,7 +339,6 @@ function renderMomTab() {
     if (row.code) {
       if (detailMode === "SUMMARY") return;
 
-      // Strictly exclude any GL account whose value is R 0.00 across all months in the FY
       const anyNonZero = fyDef.months.some(ym => {
         const e = monthFins[ym];
         return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
@@ -250,7 +350,6 @@ function renderMomTab() {
         pendingHeader = null;
       }
     } else {
-      // Clear any section header that had zero non-zero GL lines
       pendingHeader = null;
     }
 
@@ -300,9 +399,17 @@ function renderMomTab() {
   tbody.innerHTML = tbHtml;
 }
 
+// Keep MoM view automatically synced whenever tab is opened or a month is saved
+document.addEventListener("click", (e) => {
+  if (e.target && (e.target.closest('[data-tab="tab-mom"]') || e.target.id === "btnSaveSnapshot")) {
+    setTimeout(() => {
+      if (typeof renderMomTab === "function") renderMomTab();
+    }, 30);
+  }
+});
+
 // ============================================================================
 // MONTH-OVER-MONTH EXCEL (.XLSX) EXPORT — SPUR PEGASUS STYLED
-// (No Header Subline, No GL Code Column, No MoM Variance Columns, Zero-Excluded)
 // ============================================================================
 function excelColLetter(zeroBasedIdx) {
   let s = "";
@@ -342,22 +449,18 @@ function exportMomWorkbook() {
     finalRight: { fill: { patternType: "solid", fgColor: { rgb: "C8102E" } }, font: { bold: true, color: { rgb: "FFFFFF" } }, alignment: { horizontal: "right" } }
   };
 
-  const totalColsCount = 1 + monthCols.length + 1; // Account/Category + 12 Months + FY YTD
+  const totalColsCount = 1 + monthCols.length + 1;
   const allColLetters = [];
   for (let c = 0; c < totalColsCount; c++) allColLetters.push(excelColLetter(c));
 
-  const firstMonthCol = excelColLetter(1); // B
-  const lastMonthCol = excelColLetter(monthCols.length); // M
-  const ytdCol = excelColLetter(totalColsCount - 1); // N
+  const firstMonthCol = excelColLetter(1);
+  const lastMonthCol = excelColLetter(monthCols.length);
+  const ytdCol = excelColLetter(totalColsCount - 1);
 
-  // Row 1: Spur Pegasus Title Banner
   const titleRow = [`Sabino Canyon Spur - Month-over-Month Income Statement (${fyDef.label})`];
   while (titleRow.length < totalColsCount) titleRow.push("");
 
-  // Row 2: Clean Spacer Row
   const spacerRow = new Array(totalColsCount).fill("");
-
-  // Row 3: Table Column Headers
   const headerRow = ["Account / Category", ...monthCols.map(c => c.label), "FY YTD"];
 
   const aoa = [titleRow, spacerRow, headerRow];
@@ -378,7 +481,6 @@ function exportMomWorkbook() {
     if (row.code) {
       if (detailMode === "SUMMARY") return;
 
-      // Strictly exclude any GL account with R 0.00 across all months in the FY
       const anyNonZero = fyDef.months.some(ym => {
         const e = monthFins[ym];
         return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
@@ -472,7 +574,6 @@ function exportMomWorkbook() {
       return;
     }
 
-    // Subtotals, KPIs & Final Profit
     const stL = kind === "FINAL" ? S.finalLeft : (kind === "KPI" ? S.kpiLeft : S.subtotalLeft);
     const stR = kind === "FINAL" ? S.finalRight : (kind === "KPI" ? S.kpiRight : S.subtotalRight);
     ws[`A${r}`].s = stL;
