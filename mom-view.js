@@ -2,6 +2,7 @@
 // 7. MONTH-OVER-MONTH (FY MAR – FEB) ENGINE & SPUR PEGASUS EXCEL EXPORT
 // ============================================================================
 const MOM_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+let selectedMomSlotYm = "";
 
 // Exact finalized Oct 2026 baseline matching Sabino_Canyon_Spur_Financial_FY2026_2027.xlsx
 const LOCKED_MOM_BASELINES = {
@@ -55,6 +56,50 @@ const LOCKED_MOM_BASELINES = {
     netCashSurplus: 203797.50
   }
 };
+
+function injectMomStickyStyles() {
+  if (document.getElementById("momStickyFreezeStyles")) return;
+  const style = document.createElement("style");
+  style.id = "momStickyFreezeStyles";
+  style.textContent = `
+    #momTableHead th:first-child {
+      position: sticky !important;
+      left: 0 !important;
+      z-index: 5 !important;
+      background: #f1f5f9 !important;
+      box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.16);
+    }
+    #momTableBody td:first-child {
+      position: sticky !important;
+      left: 0 !important;
+      z-index: 3 !important;
+      background: #ffffff !important;
+      box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.12);
+    }
+    #momTableBody tr:nth-child(even) td:first-child {
+      background: #f8fafc !important;
+    }
+    #momTableBody tr.subtotal-row td:first-child {
+      background: #eef2f6 !important;
+    }
+    #momTableBody tr.kpi-row td:first-child {
+      background: #fef3c7 !important;
+    }
+    #momTableBody tr.final-row td:first-child {
+      background: #dcfce7 !important;
+    }
+    #momTableBody tr.sec-header td {
+      background: #e2e8f0 !important;
+    }
+    #momTableBody tr.sec-header td .mom-sticky-sec-label {
+      position: sticky;
+      left: 12px;
+      display: inline-block;
+      z-index: 3;
+    }
+  `;
+  document.head.appendChild(style);
+}
 
 function buildBaselineFin(ym) {
   const b = LOCKED_MOM_BASELINES[ym];
@@ -172,7 +217,9 @@ function buildMomColumns(fyDef) {
     let sourceLabel = "";
     const overrideId = (momSlotOverrides || {})[ym];
 
-    if (overrideId === "__ACTIVE__" && activeReport) {
+    if (overrideId === "__NONE__") {
+      chosenRep = null;
+    } else if (overrideId === "__ACTIVE__" && activeReport) {
       chosenRep = activeReport;
       sourceLabel = activeReport.name;
     } else if (overrideId && savedSnapshots[overrideId]) {
@@ -274,6 +321,7 @@ function ensureMomSlotsContainer() {
 }
 
 function renderMomTab() {
+  injectMomStickyStyles();
   const fyDef = ensureMomFyOptions();
   const { cols, monthFins } = buildMomColumns(fyDef);
   const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
@@ -281,44 +329,81 @@ function renderMomTab() {
 
   const slotContainer = ensureMomSlotsContainer();
   if (slotContainer) {
-    const snapOptions = Object.values(savedSnapshots || {});
-    slotContainer.innerHTML = fyDef.months.map(ym => {
-      const entry = monthFins[ym];
-      const curOverride = (momSlotOverrides || {})[ym] || "";
-      let opts = `<option value="">Auto-Match (${entry ? escapeHtml(entry.sourceLabel) : "Empty"})</option>`;
-      if (activeReport) {
-        opts += `<option value="__ACTIVE__" ${curOverride === "__ACTIVE__" ? "selected" : ""}>Active: ${escapeHtml(activeReport.name)}</option>`;
-      }
-      snapOptions.forEach(s => {
-        opts += `<option value="${escapeHtml(s.id)}" ${curOverride === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`;
-      });
+    slotContainer.style.display = "flex";
+    slotContainer.style.flexWrap = "wrap";
+    slotContainer.style.alignItems = "center";
+    slotContainer.style.gap = "10px";
+    slotContainer.style.background = "#f8fafc";
+    slotContainer.style.border = "1px solid #d4d7dc";
+    slotContainer.style.borderRadius = "6px";
+    slotContainer.style.padding = "8px 12px";
+    slotContainer.style.marginBottom = "12px";
 
-      return `<div class="mom-slot-card ${entry ? "filled" : ""}" style="background:${entry ? "#f0fdf4" : "#f8fafc"}; border:1px solid ${entry ? "#bbf7d0" : "#d4d7dc"}; border-radius:6px; padding:8px 10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:5px;">
-          <strong style="color:var(--qb-text);">${escapeHtml(formatShortYm(ym))}</strong>
-          <span class="badge ${entry ? "badge-green" : "badge-gray"}" style="font-size:10px; padding:1px 6px;">${entry ? "Loaded" : "Empty"}</span>
-        </div>
-        <select class="mom-slot-select" data-ym="${ym}" style="width:100%; font-size:11.5px; padding:4px 6px;">${opts}</select>
-      </div>`;
+    if (!selectedMomSlotYm || !fyDef.months.includes(selectedMomSlotYm)) {
+      if (activeReport && activeReport.period && fyDef.months.includes(activeReport.period)) {
+        selectedMomSlotYm = activeReport.period;
+      } else {
+        const loadedList = fyDef.months.filter(m => Boolean(monthFins[m]));
+        selectedMomSlotYm = loadedList.length ? loadedList[loadedList.length - 1] : fyDef.months[0];
+      }
+    }
+
+    const monthOpts = fyDef.months.map(ym => {
+      const statusText = monthFins[ym] ? "Loaded" : "Empty";
+      return `<option value="${ym}" ${ym === selectedMomSlotYm ? "selected" : ""}>${escapeHtml(formatShortYm(ym))} (${statusText})</option>`;
     }).join("");
 
-    slotContainer.querySelectorAll(".mom-slot-select").forEach(sel => {
-      sel.addEventListener("change", (e) => {
-        const ym = e.target.dataset.ym;
+    const activeEntry = monthFins[selectedMomSlotYm];
+    const curOverride = (momSlotOverrides || {})[selectedMomSlotYm] || "";
+    const snapOptions = Object.values(savedSnapshots || {});
+
+    let reportOpts = `<option value="">Auto-Match (${activeEntry ? escapeHtml(activeEntry.sourceLabel) : "Empty"})</option>`;
+    if (activeReport) {
+      reportOpts += `<option value="__ACTIVE__" ${curOverride === "__ACTIVE__" ? "selected" : ""}>Active: ${escapeHtml(activeReport.name)}</option>`;
+    }
+    snapOptions.forEach(s => {
+      reportOpts += `<option value="${escapeHtml(s.id)}" ${curOverride === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`;
+    });
+    reportOpts += `<option value="__NONE__" ${curOverride === "__NONE__" ? "selected" : ""}>— Leave Empty —</option>`;
+
+    const loadedMonths = fyDef.months.filter(m => Boolean(monthFins[m])).map(formatShortYm);
+    const loadedSummary = loadedMonths.length
+      ? `Loaded (${loadedMonths.length}/12): ${loadedMonths.join(", ")}`
+      : "Loaded (0/12): None";
+
+    slotContainer.innerHTML = `
+      <span style="font-size:11.5px; font-weight:700; color:var(--qb-text-muted); text-transform:uppercase; letter-spacing:0.4px;">Month Slot:</span>
+      <select id="momSlotMonthSelect" style="font-size:12px; padding:4px 8px; min-width:155px;">${monthOpts}</select>
+      <span style="font-size:11.5px; font-weight:700; color:var(--qb-text-muted); text-transform:uppercase; letter-spacing:0.4px;">Assigned Report:</span>
+      <select id="momSlotReportSelect" style="font-size:12px; padding:4px 8px; min-width:240px; max-width:340px;">${reportOpts}</select>
+      <span class="badge ${loadedMonths.length ? "badge-green" : "badge-gray"}" style="margin-left:auto; font-size:11px; padding:3px 9px;">${escapeHtml(loadedSummary)}</span>
+    `;
+
+    const monthSel = document.getElementById("momSlotMonthSelect");
+    const reportSel = document.getElementById("momSlotReportSelect");
+
+    if (monthSel) {
+      monthSel.addEventListener("change", (e) => {
+        selectedMomSlotYm = e.target.value;
+        renderMomTab();
+      });
+    }
+    if (reportSel) {
+      reportSel.addEventListener("change", (e) => {
         const val = e.target.value;
-        if (!val) delete momSlotOverrides[ym];
-        else momSlotOverrides[ym] = val;
+        if (!val) delete momSlotOverrides[selectedMomSlotYm];
+        else momSlotOverrides[selectedMomSlotYm] = val;
         if (typeof persistMomOverrides === "function") persistMomOverrides();
         renderMomTab();
       });
-    });
+    }
   }
 
   const thead = document.getElementById("momTableHead");
   const tbody = document.getElementById("momTableBody");
   if (!thead || !tbody) return;
 
-  let thHtml = `<tr><th style="min-width:260px;">2026 Spur Account / Category</th>`;
+  let thHtml = `<tr><th style="min-width:270px; max-width:270px;">2026 Spur Account / Category</th>`;
   cols.forEach(c => {
     thHtml += `<th class="num">${escapeHtml(c.label)}</th>`;
   });
@@ -346,7 +431,7 @@ function renderMomTab() {
       if (!anyNonZero) return;
 
       if (pendingHeader) {
-        tbHtml += `<tr class="sec-header"><td colspan="${cols.length + 2}">${escapeHtml(pendingHeader.label)}</td></tr>`;
+        tbHtml += `<tr class="sec-header"><td colspan="${cols.length + 2}"><span class="mom-sticky-sec-label">${escapeHtml(pendingHeader.label)}</span></td></tr>`;
         pendingHeader = null;
       }
     } else {
@@ -361,7 +446,7 @@ function renderMomTab() {
       ? `<span class="badge badge-gray" style="margin-right:6px;">${escapeHtml(row.code)}</span> <span style="font-weight:600;">${escapeHtml(row.name)}</span>`
       : escapeHtml(row.label);
 
-    let rHtml = `<tr class="${rowCls}"><td>${labelHtml}</td>`;
+    let rHtml = `<tr class="${rowCls}"><td style="min-width:270px; max-width:270px;">${labelHtml}</td>`;
     let ytd = 0;
     let ytdRev = 0;
 
