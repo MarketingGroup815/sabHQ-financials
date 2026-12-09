@@ -1,5 +1,5 @@
 // ============================================================================
-// 8. MONTH-OVER-MONTH (FY MAR – FEB) ENGINE & SPUR PEGASUS EXCEL EXPORT
+// 7. MONTH-OVER-MONTH (FY MAR – FEB) ENGINE & SPUR PEGASUS EXCEL EXPORT
 // ============================================================================
 const MOM_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -9,6 +9,7 @@ function formatShortYm(ym) {
   const mIdx = Number(mm) - 1;
   return `${MOM_MONTH_NAMES[mIdx] || mm} ${yyyy.slice(2)}`;
 }
+window.formatYmShort = formatShortYm;
 
 function getFyStartYearForYm(ym) {
   if (!ym || !/^\d{4}-\d{2}$/.test(ym)) {
@@ -160,17 +161,22 @@ function getMetricValueFromFin(fin, row) {
   return Number(map[row.key] || 0);
 }
 
+function isMomExcludedSection(row) {
+  if (!row) return false;
+  if (typeof isNonPnlSectionRow === "function" && isNonPnlSectionRow(row)) return true;
+  if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return true;
+  if (row.code === "EXCLUDE" || (row.code && row.code.startsWith("BS-"))) return true;
+  if (row.type === "HEADER" && /BALANCE SHEET|EXCLUDED ITEMS/i.test(row.label || "")) return true;
+  return false;
+}
+
 function renderMomTab() {
   const fyDef = ensureMomFyOptions();
   const { cols, monthFins } = buildMomColumns(fyDef);
   const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
   const showPct = Boolean((document.getElementById("chkMomShowPct") || {}).checked);
-  const pilotToggled = Boolean(
-    (activeReport && activeReport.pilotMode) ||
-    fyDef.months.some(ym => monthFins[ym] && monthFins[ym].fin && monthFins[ym].fin.pilotActive)
-  );
 
-  // Render optional month-slot assignment cards if present in index.html
+  // Render month-slot assignment cards
   const slotContainer = document.getElementById("momSlotsGrid") || document.getElementById("momSlotAssignment");
   if (slotContainer) {
     const snapOptions = Object.values(savedSnapshots || {});
@@ -186,9 +192,12 @@ function renderMomTab() {
       });
       opts += `<option value="__NONE__" ${curOverride === "__NONE__" ? "selected" : ""}>— Leave Empty —</option>`;
 
-      return `<div class="mom-slot-card ${entry ? "filled" : ""}">
-        <div class="mom-slot-hdr"><strong>${escapeHtml(formatShortYm(ym))}</strong><span>${entry ? "Loaded" : "Empty"}</span></div>
-        <select class="mom-slot-select" data-ym="${ym}">${opts}</select>
+      return `<div class="mom-slot-card ${entry ? "filled" : ""}" style="background:${entry ? "#f0fdf4" : "#f8fafc"}; border:1px solid ${entry ? "#bbf7d0" : "#d4d7dc"}; border-radius:6px; padding:8px 10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:5px;">
+          <strong style="color:var(--qb-text);">${escapeHtml(formatShortYm(ym))}</strong>
+          <span class="badge ${entry ? "badge-green" : "badge-gray"}" style="font-size:10px; padding:1px 6px;">${entry ? "Loaded" : "Empty"}</span>
+        </div>
+        <select class="mom-slot-select" data-ym="${ym}" style="width:100%; font-size:11.5px; padding:4px 6px;">${opts}</select>
       </div>`;
     }).join("");
 
@@ -208,7 +217,7 @@ function renderMomTab() {
   const tbody = document.getElementById("momTableBody");
   if (!thead || !tbody) return;
 
-  let thHtml = `<tr><th style="min-width:250px;">2026 Spur Account / Category</th>`;
+  let thHtml = `<tr><th style="min-width:260px;">2026 Spur Account / Category</th>`;
   cols.forEach(c => {
     thHtml += `<th class="num">${escapeHtml(c.label)}</th>`;
   });
@@ -216,28 +225,41 @@ function renderMomTab() {
   thead.innerHTML = thHtml;
 
   let tbHtml = "";
+  let pendingHeader = null;
+
   COA.forEach(row => {
-    if (typeof isNonPnlSectionRow === "function" && isNonPnlSectionRow(row)) return;
+    if (isMomExcludedSection(row)) return;
+
     if (row.type === "HEADER") {
-      tbHtml += `<tr class="sec-row"><td colspan="${cols.length + 2}">${escapeHtml(row.label)}</td></tr>`;
+      pendingHeader = detailMode === "SUMMARY" ? null : row;
       return;
     }
-    if (row.code && detailMode === "SUMMARY") return;
+
     if (row.code) {
-      if (pilotToggled && (row.sec === "REV" || row.sec === "COGS") && row.code !== "4010" && row.code !== "5010") {
-        return;
-      }
-      const isPilotCore = pilotToggled && (row.code === "4010" || row.code === "5010");
+      if (detailMode === "SUMMARY") return;
+
+      // Strictly exclude any GL account whose value is R 0.00 across all months in the FY
       const anyNonZero = fyDef.months.some(ym => {
         const e = monthFins[ym];
         return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
       });
-      if (!isPilotCore && !anyNonZero) return;
+      if (!anyNonZero) return;
+
+      if (pendingHeader) {
+        tbHtml += `<tr class="sec-header"><td colspan="${cols.length + 2}">${escapeHtml(pendingHeader.label)}</td></tr>`;
+        pendingHeader = null;
+      }
+    } else {
+      // Clear any section header that had zero non-zero GL lines
+      pendingHeader = null;
     }
 
-    const rowCls = row.type === "FINAL" ? "final-row" : (row.type === "KPI" ? "kpi-row" : (row.type === "SUBTOTAL" ? "sub-row" : ""));
+    const rowCls = row.type === "FINAL"
+      ? "final-row"
+      : (row.type === "KPI" ? "kpi-row" : (row.type === "SUBTOTAL" ? "subtotal-row" : ""));
+
     const labelHtml = row.code
-      ? `<span class="gl-pill">${escapeHtml(row.code)}</span> ${escapeHtml(row.name)}`
+      ? `<span class="badge badge-gray" style="margin-right:6px;">${escapeHtml(row.code)}</span> <span style="font-weight:600;">${escapeHtml(row.name)}</span>`
       : escapeHtml(row.label);
 
     let rHtml = `<tr class="${rowCls}"><td>${labelHtml}</td>`;
@@ -247,19 +269,19 @@ function renderMomTab() {
     cols.forEach(col => {
       if (col.type === "MONTH") {
         if (!col.entry) {
-          rHtml += `<td class="num muted">&mdash;</td>`;
+          rHtml += `<td class="num" style="color:var(--qb-text-muted);">&mdash;</td>`;
         } else {
           const val = getMetricValueFromFin(col.entry.fin, row);
           ytd += val;
           ytdRev += col.entry.fin.netTurnover || 0;
           const pctSub = showPct && col.entry.fin.netTurnover
-            ? `<div class="sub-pct">${fmtPct(val, col.entry.fin.netTurnover)}</div>`
+            ? `<div style="font-size:10.5px; color:var(--qb-text-muted);">${fmtPct(val, col.entry.fin.netTurnover)}</div>`
             : "";
           rHtml += `<td class="num">${fmtZar(val)}${pctSub}</td>`;
         }
       } else {
         if (!col.currEntry || !col.prevEntry) {
-          rHtml += `<td class="num muted">&mdash;</td>`;
+          rHtml += `<td class="num" style="color:var(--qb-text-muted);">&mdash;</td>`;
         } else {
           const diff = getMetricValueFromFin(col.currEntry.fin, row) - getMetricValueFromFin(col.prevEntry.fin, row);
           const sign = diff > 0.004 ? "+" : "";
@@ -268,7 +290,9 @@ function renderMomTab() {
       }
     });
 
-    const ytdPctSub = showPct && ytdRev ? `<div class="sub-pct">${fmtPct(ytd, ytdRev)}</div>` : "";
+    const ytdPctSub = showPct && ytdRev
+      ? `<div style="font-size:10.5px; color:var(--qb-text-muted);">${fmtPct(ytd, ytdRev)}</div>`
+      : "";
     rHtml += `<td class="num"><strong>${fmtZar(ytd)}</strong>${ytdPctSub}</td></tr>`;
     tbHtml += rHtml;
   });
@@ -278,7 +302,7 @@ function renderMomTab() {
 
 // ============================================================================
 // MONTH-OVER-MONTH EXCEL (.XLSX) EXPORT — SPUR PEGASUS STYLED
-// (No Header Subline, No GL Code Column, No MoM Variance Columns, Pilot-Clean)
+// (No Header Subline, No GL Code Column, No MoM Variance Columns, Zero-Excluded)
 // ============================================================================
 function excelColLetter(zeroBasedIdx) {
   let s = "";
@@ -300,12 +324,7 @@ function exportMomWorkbook() {
   const { cols, monthFins } = buildMomColumns(fyDef);
   const monthCols = cols.filter(c => c.type === "MONTH");
   const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
-  const pilotToggled = Boolean(
-    (activeReport && activeReport.pilotMode) ||
-    fyDef.months.some(ym => monthFins[ym] && monthFins[ym].fin && monthFins[ym].fin.pilotActive)
-  );
 
-  // Fallback styles in case PEGASUS_XLSX_STYLES is unavailable
   const S = (typeof PEGASUS_XLSX_STYLES !== "undefined") ? PEGASUS_XLSX_STYLES : {
     title: { fill: { patternType: "solid", fgColor: { rgb: "1B365D" } }, font: { bold: true, color: { rgb: "FFFFFF" }, sz: 13 } },
     thLeft: { fill: { patternType: "solid", fgColor: { rgb: "C8102E" } }, font: { bold: true, color: { rgb: "FFFFFF" } } },
@@ -331,14 +350,14 @@ function exportMomWorkbook() {
   const lastMonthCol = excelColLetter(monthCols.length); // M
   const ytdCol = excelColLetter(totalColsCount - 1); // N
 
-  // Row 1: Spur Pegasus Title Banner (Header Subline removed per user request)
+  // Row 1: Spur Pegasus Title Banner
   const titleRow = [`Sabino Canyon Spur - Month-over-Month Income Statement (${fyDef.label})`];
   while (titleRow.length < totalColsCount) titleRow.push("");
 
   // Row 2: Clean Spacer Row
   const spacerRow = new Array(totalColsCount).fill("");
 
-  // Row 3: Table Column Headers (No GL code column, no MoM variance columns)
+  // Row 3: Table Column Headers
   const headerRow = ["Account / Category", ...monthCols.map(c => c.label), "FY YTD"];
 
   const aoa = [titleRow, spacerRow, headerRow];
@@ -346,33 +365,38 @@ function exportMomWorkbook() {
   const rowIndexMap = {};
   const secRowBounds = {};
   let rNum = 4;
+  let pendingHeaderRow = null;
 
   COA.forEach(row => {
-    if (typeof isNonPnlSectionRow === "function" && isNonPnlSectionRow(row)) return;
+    if (isMomExcludedSection(row)) return;
+
     if (row.type === "HEADER") {
-      const cleanCat = typeof stripCategoryCodeRange === "function"
-        ? stripCategoryCodeRange(row.label)
-        : String(row.label || "").replace(/\s*\(\d{4}\s*[–-]\s*\d{4}\)\s*$/g, "").trim();
-      const rArr = [cleanCat];
-      while (rArr.length < totalColsCount) rArr.push("");
-      aoa.push(rArr);
-      rowIndexMap[row.label] = rNum;
-      exportRowsMeta.push({ row, rNum, kind: "HEADER" });
-      rNum++;
+      pendingHeaderRow = detailMode === "SUMMARY" ? null : row;
       return;
     }
 
-    if (row.code && detailMode === "SUMMARY") return;
     if (row.code) {
-      if (pilotToggled && (row.sec === "REV" || row.sec === "COGS") && row.code !== "4010" && row.code !== "5010") {
-        return;
-      }
-      const isPilotCore = pilotToggled && (row.code === "4010" || row.code === "5010");
+      if (detailMode === "SUMMARY") return;
+
+      // Strictly exclude any GL account with R 0.00 across all months in the FY
       const anyNonZero = fyDef.months.some(ym => {
         const e = monthFins[ym];
         return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
       });
-      if (!isPilotCore && !anyNonZero) return;
+      if (!anyNonZero) return;
+
+      if (pendingHeaderRow) {
+        const cleanCat = typeof stripCategoryCodeRange === "function"
+          ? stripCategoryCodeRange(pendingHeaderRow.label)
+          : String(pendingHeaderRow.label || "").replace(/\s*\(\d{4}\s*[–-]\s*\d{4}\)\s*$/g, "").trim();
+        const hArr = [cleanCat];
+        while (hArr.length < totalColsCount) hArr.push("");
+        aoa.push(hArr);
+        rowIndexMap[pendingHeaderRow.label] = rNum;
+        exportRowsMeta.push({ row: pendingHeaderRow, rNum, kind: "HEADER" });
+        rNum++;
+        pendingHeaderRow = null;
+      }
 
       rowIndexMap[row.code] = rNum;
       if (!secRowBounds[row.sec]) secRowBounds[row.sec] = { first: rNum, last: rNum };
@@ -384,6 +408,7 @@ function exportMomWorkbook() {
       exportRowsMeta.push({ row, rNum, kind: "DETAIL" });
       rNum++;
     } else if (row.key) {
+      pendingHeaderRow = null;
       rowIndexMap[row.key] = rNum;
       const rArr = [row.label];
       while (rArr.length < totalColsCount) rArr.push(0);
@@ -397,7 +422,6 @@ function exportMomWorkbook() {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: totalColsCount - 1 } }];
 
-  // Style Title Banner & Column Headers
   allColLetters.forEach((colL, cIdx) => {
     const tAddr = `${colL}1`;
     if (!ws[tAddr]) ws[tAddr] = { t: "s", v: "" };
