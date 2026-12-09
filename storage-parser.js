@@ -1,5 +1,5 @@
 // ============================================================================
-// 3. LOCALSTORAGE STATE MANAGEMENT, PERIOD INFERENCE & MIGRATION
+// 2. LOCALSTORAGE STATE MANAGEMENT, PERIOD INFERENCE & MIGRATION
 // ============================================================================
 const LS_KEYS = {
   RULES: "sabino_spur_2026_vendor_rules_v1",
@@ -20,15 +20,15 @@ let expandedAccounts = new Set();
 let activeSplitParentId = null;
 let splitDraftRows = [];
 
-function migrateLegacyCode(code) {
-  if (code === "4020" || code === "4030") return "4010";
-  if (code === "6030") return "6020";
-  if (code === "6120") return "6110";
-  if (code === "7110") return "7480";
-  if (code === "7120") return "7460";
-  if (code === "7240") return "7470";
-  if (code === "8030" || code === "8050") return "8020";
-  return code;
+function parseAmount(val) {
+  if (typeof val === "number") return isFinite(val) ? val : 0;
+  const raw = String(val || "").trim();
+  if (!raw) return 0;
+  const isParenNeg = /^\(.*\)$/.test(raw);
+  const cleaned = raw.replace(/[^0-9.-]/g, "");
+  const num = parseFloat(cleaned);
+  if (isNaN(num)) return 0;
+  return isParenNeg ? -Math.abs(num) : num;
 }
 
 function inferPeriodFromText(text, fallbackIso) {
@@ -53,7 +53,7 @@ function inferPeriodFromText(text, fallbackIso) {
     return `${yyyy}-${mm}`;
   }
   if (fallbackIso && /^\d{4}-\d{2}/.test(fallbackIso)) return fallbackIso.slice(0, 7);
-  return "2026-10";
+  return "2026-11";
 }
 
 function sanitizeReport(rep) {
@@ -70,11 +70,11 @@ function sanitizeReport(rep) {
     const vKey = normKey(item.vendor);
     if ((vKey === "easishoppe" || vKey === "easi shoppe") && !customRules[vKey] && item.code === "5010") {
       item.code = "7220";
-      item.note = DEFAULT_VENDOR_RULES["easishoppe"].note;
+      item.note = "Auto-mapped: LP Gas & Kitchen Fuel (EasiShoppe)";
     }
-    if (vKey === "spurfound donations ftf" && !customRules[vKey] && item.code === "7480") {
+    if ((vKey === "spurfound donations ftf" || vKey.includes("spurfound")) && !customRules[vKey] && item.code === "7480") {
       item.code = "7490";
-      item.note = DEFAULT_VENDOR_RULES["spurfound donations ftf"].note;
+      item.note = "Auto-mapped: Spur Foundation / Full Tummy Fund (Non-Vatable)";
     }
     if (!ACCOUNT_MAP[item.code]) {
       item.code = "7480";
@@ -125,14 +125,14 @@ function loadStorage() {
 function persistRules() {
   try {
     localStorage.setItem(LS_KEYS.RULES, JSON.stringify(customRules));
-    updateRuleBadge();
+    if (typeof updateRuleBadge === "function") updateRuleBadge();
   } catch (e) { showToast("Warning: Could not write rules to localStorage"); }
 }
 
 function persistSplitTemplates() {
   try {
     localStorage.setItem(LS_KEYS.SPLIT_TEMPLATES, JSON.stringify(splitTemplates));
-    updateRuleBadge();
+    if (typeof updateRuleBadge === "function") updateRuleBadge();
   } catch (e) { showToast("Warning: Could not write templates to localStorage"); }
 }
 
@@ -142,7 +142,7 @@ function persistSnapshots() {
     if (activeReport && activeReport.id) {
       localStorage.setItem(LS_KEYS.ACTIVE_ID, activeReport.id);
     }
-    renderSnapshotDropdown();
+    if (typeof renderSnapshotDropdown === "function") renderSnapshotDropdown();
   } catch (e) { showToast("Warning: Could not write snapshot to localStorage"); }
 }
 
@@ -163,16 +163,18 @@ function autoSaveActiveState() {
   } catch (e) { console.warn("Could not auto-save working draft", e); }
 }
 
-function normKey(str) {
-  return String(str || "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
 function escapeHtml(str) {
-  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function escapeAttr(str) {
-  return String(str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  return String(str || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'");
 }
 
 function downloadBlob(blob, filename) {
@@ -229,36 +231,16 @@ function computeRowsFromTemplate(tpl, parentVendor, parentAmount) {
 }
 
 // ============================================================================
-// 4. INTELLIGENT SIDE-BY-SIDE MANAGEMENT REPORT PARSER (CSV & XLSX)
+// 3. INTELLIGENT SIDE-BY-SIDE MANAGEMENT REPORT PARSER (CSV & XLSX)
 // ============================================================================
 function resolveVendorCode(vendorName, origSection) {
-  const key = normKey(vendorName);
-  if (customRules[key]) {
-    return { code: migrateLegacyCode(customRules[key].code), note: customRules[key].note || "Mapped via saved browser rule", auto: true };
-  }
-  if (DEFAULT_VENDOR_RULES[key]) {
-    return { code: DEFAULT_VENDOR_RULES[key].code, note: DEFAULT_VENDOR_RULES[key].note, auto: true };
-  }
-  if (/vat|sars/i.test(key)) return { code: "BS-VAT", note: "Auto-matched SARS/VAT keyword (verify Balance Sheet treatment)", auto: false };
-  if (/donation|charity|spurfound|full tummy/i.test(key)) return { code: "7490", note: "Auto-matched charity / donation keyword (Non-VAT; verify Section 18A certificate)", auto: false };
-  if (/rent|lease|landlord/i.test(key)) return { code: "8010", note: "Auto-matched lease/rent keyword – verify store rental invoice", auto: false };
-  if (/eskom|electric/i.test(key)) return { code: "7210", note: "Auto-matched electricity keyword", auto: false };
-  if (/water|munic|refuse|sewer/i.test(key)) return { code: "7230", note: "Auto-matched municipal water/refuse keyword", auto: false };
-  if (/gas|afrox|affrox|easishop/i.test(key)) return { code: "7220", note: "Auto-matched LP gas keyword", auto: false };
-  if (/diesel|fuel|engen|shell|bp|caltex|sasol/i.test(key)) return { code: "7470", note: "Auto-matched fuel/diesel keyword", auto: false };
-  if (/yoco|speedpoint|merchant/i.test(key)) return { code: "7460", note: "Auto-matched merchant card / bank fee keyword", auto: false };
-  if (/uif|sdl/i.test(key)) return { code: "6110", note: "Auto-matched statutory payroll levy", auto: false };
-  if (/salary|salaries/i.test(key)) return { code: "6010", note: "Auto-matched management salary keyword", auto: false };
-  if (/wage|labour|payroll/i.test(key)) return { code: "6020", note: "Auto-matched FOH/BOH wages keyword", auto: false };
-  if (/interest/i.test(key)) return { code: "8610", note: "Auto-matched finance interest keyword", auto: false };
-  if (/insurance|momentum|sanlam|old mutual|santam|outsurance/i.test(key)) return { code: "8040", note: "Auto-matched insurance keyword", auto: false };
-  if (/telkom|vodacom|mtn|afrihost|fibre|wifi/i.test(key)) return { code: "7420", note: "Auto-matched telecoms/Wi-Fi keyword", auto: false };
-  if (/liquor|sab|distell|heineken/i.test(key)) return { code: "5030", note: "Auto-matched alcoholic beverage supplier", auto: false };
-
-  if (origSection === "Income") return { code: "4050", note: "Needs Review: New Income line – verify POS vs EFT", auto: false };
-  if (origSection === "COGS")   return { code: "5010", note: "Needs Review: New COGS supplier – verify Food vs Beverage", auto: false };
-  if (origSection === "Labour") return { code: "6020", note: "Needs Review: New Labour line – verify Wages vs Management", auto: false };
-  return { code: "7480", note: "Needs Review: Unrecognized vendor – assign exact 2026 GL code", auto: false };
+  const res = classifyVendorDefault(vendorName, origSection);
+  const auto = res.status !== "Needs Review";
+  return {
+    code: res.code,
+    note: res.note,
+    auto
+  };
 }
 
 function classifyStatus(origSection, code, autoMatched, isVarianceRow) {
@@ -272,8 +254,11 @@ function classifyStatus(origSection, code, autoMatched, isVarianceRow) {
     "Revenue": ["Income"],
     "COGS": ["COGS"],
     "Labour": ["Labour"],
+    "Operating Expenses": ["OPEX"],
     "Controllable OpEx": ["OPEX"],
+    "Occupancy": ["Debit Orders"],
     "Occupancy & Fixed": ["Debit Orders"],
+    "Non-Operating": ["NonOPEX"],
     "Below-the-Line": ["NonOPEX"]
   };
   const expected = expectedSectionByGroup[acc.group] || [];
@@ -398,7 +383,7 @@ function parse2DGridToReport(grid, reportName) {
 
     if (reportedTotal !== null && Math.abs(reportedTotal - sumExtracted) >= 0.01) {
       const gap = Math.round((reportedTotal - sumExtracted) * 100) / 100;
-      const defaultVarCode = sec.name === "Debit Orders" ? "8090" : (sec.name === "Income" ? "4050" : "7480");
+      const defaultVarCode = sec.name === "Debit Orders" ? "8010" : (sec.name === "Income" ? "4090" : "7480");
       extractedItems.push({
         id: `AUD-${String(seq++).padStart(3, "0")}`,
         origSection: sec.name,
@@ -431,7 +416,7 @@ function parse2DGridToReport(grid, reportName) {
 }
 
 // ============================================================================
-// 5. FINANCIAL COMPUTATION ENGINE (SUPPORTS PILOT POS EX-VAT OVERRIDE)
+// 4. FINANCIAL COMPUTATION ENGINE (PILOT POS EX-VAT & 7% BASE RENT)
 // ============================================================================
 function isItemAmountEdited(item) {
   if (item.originalAmount === undefined) item.originalAmount = item.amount;
@@ -442,6 +427,7 @@ function isItemSuppressedByPilot(rep, item) {
   if (!rep || !rep.pilotMode) return false;
   if (item.origSection === "Income") return true;
   if (item.origSection === "COGS" && item.code !== "7220") return true;
+  if (item.code === "8010") return true;
   const acc = ACCOUNT_MAP[item.code];
   if (acc && acc.sec === "COGS") return true;
   return false;
@@ -449,10 +435,12 @@ function isItemSuppressedByPilot(rep, item) {
 
 function computeFinancialsForReport(rep, vatModeOverride) {
   if (!rep) return null;
-  const vatMode = vatModeOverride || document.getElementById("vatModeSelect").value;
+  const vatSelect = document.getElementById("vatModeSelect");
+  const vatMode = vatModeOverride || (vatSelect ? vatSelect.value : "INCL");
   const pilotActive = Boolean(rep.pilotMode);
   const pilotTurnover = Number(rep.pilotTurnoverExVat || 0);
   const pilotCogs = Number(rep.pilotCogsExVat || 0);
+  const pilotBaseRent = pilotActive ? Math.round(pilotTurnover * 0.07 * 100) / 100 : 0;
 
   const accTotals = {};
   const accCounts = {};
@@ -473,12 +461,13 @@ function computeFinancialsForReport(rep, vatModeOverride) {
   let excludedNetCashAdj = 0;
   let pilotSuppressedIncome = 0;
   let pilotSuppressedCogs = 0;
+  let pilotSuppressedRent = 0;
 
   rep.items.forEach(item => {
     if (isItemAmountEdited(item)) editedCount++;
     const suppressed = isItemSuppressedByPilot(rep, item);
     const status = suppressed
-      ? "Excluded – Replaced by Pilot POS"
+      ? (item.code === "8010" ? "Excluded – Replaced by Pilot 7% Base Rent" : "Excluded – Replaced by Pilot POS")
       : classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow);
     item._status = status;
 
@@ -493,6 +482,9 @@ function computeFinancialsForReport(rep, vatModeOverride) {
       if (item.origSection === "Income") {
         pilotSuppressedIncome += item.amount;
         excludedNetCashAdj += item.amount;
+      } else if (item.code === "8010") {
+        pilotSuppressedRent += item.amount;
+        excludedNetCashAdj -= item.amount;
       } else {
         pilotSuppressedCogs += item.amount;
         excludedNetCashAdj -= item.amount;
@@ -533,7 +525,7 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     }
   });
 
-  // Inject Pilot POS Turnover (Excl. VAT) & Cost of Sales (Excl. VAT) at face value (no 1.15 division)
+  // Inject Pilot POS Turnover (Excl. VAT), Cost of Sales (Excl. VAT) & 7.0% Base Store Rental (Excl. VAT)
   if (pilotActive) {
     accTotals["4010"] += pilotTurnover;
     accCounts["4010"] += 1;
@@ -554,14 +546,25 @@ function computeFinancialsForReport(rep, vatModeOverride) {
       origSection: "Pilot POS",
       code: "5010"
     });
+
+    accTotals["8010"] += pilotBaseRent;
+    accCounts["8010"] += 1;
+    accVendors["8010"].unshift({
+      id: "PILOT-RENT",
+      vendor: "Pilot POS Base Store Rental (7.0% of Excl. VAT Turnover)",
+      amount: pilotBaseRent,
+      origSection: "Pilot POS",
+      code: "8010"
+    });
   }
 
-  const sumSec = (secName) => COA.filter(r => r.sec === secName && r.code).reduce((s, r) => s + (accTotals[r.code] || 0), 0);
+  const sumSec = (secName) =>
+    COA.filter(r => r.sec === secName && r.code).reduce((s, r) => s + (accTotals[r.code] || 0), 0);
 
   const netTurnover = sumSec("REV");
   const totalCogs = sumSec("COGS");
   const grossProfit = netTurnover - totalCogs;
-  const totalLabour = sumSec("LAB");
+  const totalLabour = sumSec("LABOUR");
   const primeCost = totalCogs + totalLabour;
   const totalOpex = sumSec("OPEX");
   const controllableProfit = grossProfit - totalLabour - totalOpex;
@@ -577,7 +580,10 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     : (netProfitBeforeTax - bsVat - bsCap + excludedNetCashAdj);
 
   const expectedRawIn = (rep.rawSectionTotals && rep.rawSectionTotals["Income"]) || 0;
-  const expectedRawOut = ["COGS", "OPEX", "NonOPEX", "Labour", "Debit Orders"].reduce((s, k) => s + ((rep.rawSectionTotals && rep.rawSectionTotals[k]) || 0), 0);
+  const expectedRawOut = ["COGS", "OPEX", "NonOPEX", "Labour", "Debit Orders"].reduce(
+    (s, k) => s + ((rep.rawSectionTotals && rep.rawSectionTotals[k]) || 0),
+    0
+  );
   const reconDiff = Math.round(((rawInflows - expectedRawIn) - (rawOutflows - expectedRawOut)) * 100) / 100;
 
   return {
@@ -585,8 +591,10 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     pilotActive,
     pilotTurnover,
     pilotCogs,
+    pilotBaseRent,
     pilotSuppressedIncome,
     pilotSuppressedCogs,
+    pilotSuppressedRent,
     accTotals,
     accCounts,
     accVendors,
