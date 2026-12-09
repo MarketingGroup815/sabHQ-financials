@@ -3,102 +3,77 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sabino Canyon Spur — 2026 QuickBooks P&amp;L Mapper</title>
+  <title>Sabino Canyon Spur — 2026 P&L & Cashbook Reconciliation Engine</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <style>
     :root {
-      /* QuickBooks Online Palette */
       --qb-green: #2ca01c;
-      --qb-green-hover: #108000;
-      --qb-green-soft: #e8f5e9;
-      --qb-green-border: #a5d6a7;
-      --qb-nav-bg: #1f2937;
-      --qb-nav-border: #374151;
+      --qb-green-hover: #1e7e12;
+      --qb-green-soft: #eaf7e8;
+      --qb-dark: #2c3136;
       --qb-bg: #f4f5f8;
       --qb-card: #ffffff;
-      --qb-card-alt: #f9fafb;
       --qb-border: #d4d7dc;
       --qb-border-light: #e5e7eb;
-      --qb-text: #1e293b;
+      --qb-text: #1f2937;
       --qb-text-secondary: #4b5563;
       --qb-text-muted: #6b7280;
       --qb-blue: #0077c5;
-      --qb-blue-soft: #e0f2fe;
-      --qb-amber: #d97706;
+      --qb-blue-soft: #e6f2fa;
+      --qb-amber: #b45309;
       --qb-amber-soft: #fef3c7;
-      --qb-red: #dc2626;
+      --qb-red: #b91c1c;
       --qb-red-soft: #fee2e2;
-      --qb-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-      --qb-shadow-lg: 0 12px 28px rgba(15, 23, 42, 0.16);
-      --radius: 8px;
+      --qb-spur-red: #8b1e24;
     }
 
-    * {
-      box-sizing: border-box;
-    }
-
+    * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--qb-bg);
       color: var(--qb-text);
       font-size: 13.5px;
       line-height: 1.45;
-      -webkit-font-smoothing: antialiased;
     }
 
-    /* Top QuickBooks Navigation Bar */
+    /* Top Navigation Bar */
     .qb-topbar {
-      background: var(--qb-nav-bg);
+      background: var(--qb-dark);
       color: #ffffff;
-      border-bottom: 3px solid var(--qb-green);
-      padding: 12px 24px;
+      padding: 10px 20px;
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      position: sticky;
-      top: 0;
-      z-index: 40;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 3px solid var(--qb-green);
     }
-
     .qb-brand {
       display: flex;
       align-items: center;
       gap: 12px;
     }
-
-    .qb-logo-badge {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: var(--qb-green);
-      color: #ffffff;
+    .qb-logo-pill {
+      background: var(--qb-spur-red);
+      color: #fff;
       font-weight: 800;
-      font-size: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      letter-spacing: -0.02em;
-      flex-shrink: 0;
-      box-shadow: 0 2px 6px rgba(44, 160, 28, 0.45);
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 4px;
+      letter-spacing: 0.4px;
     }
-
-    .qb-brand-title {
+    .qb-brand h1 {
+      margin: 0;
       font-size: 16px;
       font-weight: 700;
-      color: #ffffff;
-      margin: 0;
-      letter-spacing: -0.01em;
+      letter-spacing: 0.2px;
     }
-
-    .qb-brand-sub {
-      font-size: 11.5px;
-      color: #9ca3af;
-      margin: 1px 0 0;
+    .qb-brand-meta {
+      font-size: 12px;
+      color: #d1d5db;
+      margin-top: 2px;
     }
-
     .qb-top-actions {
       display: flex;
       flex-wrap: wrap;
@@ -112,458 +87,318 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      font-family: inherit;
-      font-size: 13px;
+      padding: 7px 12px;
+      font-size: 12.5px;
       font-weight: 600;
-      padding: 7px 14px;
-      border-radius: 6px;
+      border-radius: 5px;
       border: 1px solid var(--qb-border);
       background: #ffffff;
       color: var(--qb-text);
       cursor: pointer;
-      transition: all 0.15s ease;
-      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+      text-decoration: none;
     }
-
-    .btn:hover {
-      background: #f3f4f6;
-      border-color: #9ca3af;
-    }
-
-    .btn-sm {
-      padding: 5px 10px;
-      font-size: 12px;
-    }
-
-    .btn-qb {
+    .btn:hover { background: #f9fafb; border-color: #9ca3af; }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+    .btn-primary {
       background: var(--qb-green);
       border-color: var(--qb-green);
       color: #ffffff;
     }
-
-    .btn-qb:hover {
-      background: var(--qb-green-hover);
-      border-color: var(--qb-green-hover);
+    .btn-primary:hover { background: var(--qb-green-hover); border-color: var(--qb-green-hover); }
+    .btn-blue {
+      background: var(--qb-blue);
+      border-color: var(--qb-blue);
+      color: #ffffff;
     }
-
-    .btn-dark-ghost {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(255, 255, 255, 0.2);
-      color: #f9fafb;
+    .btn-blue:hover { background: #005fa0; border-color: #005fa0; }
+    .btn-spur {
+      background: var(--qb-spur-red);
+      border-color: var(--qb-spur-red);
+      color: #ffffff;
     }
-
-    .btn-dark-ghost:hover {
-      background: rgba(255, 255, 255, 0.16);
-      border-color: rgba(255, 255, 255, 0.35);
-    }
-
+    .btn-spur:hover { background: #70161b; border-color: #70161b; }
     .btn-danger-outline {
       background: #ffffff;
       border-color: #fca5a5;
       color: var(--qb-red);
     }
+    .btn-danger-outline:hover { background: var(--qb-red-soft); }
 
-    .btn-danger-outline:hover {
-      background: var(--qb-red-soft);
+    /* Control Strip & Pilot POS Strip */
+    .qb-control-bar {
+      background: #ffffff;
+      border-bottom: 1px solid var(--qb-border);
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .qb-control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .qb-pilot-bar {
+      background: #f8fafc;
+      border-bottom: 1px solid var(--qb-border);
+      padding: 8px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+    }
+    .qb-pilot-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    .qb-pilot-inputs label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--qb-text);
+    }
+
+    input[type="text"], input[type="month"], select {
+      padding: 6px 9px;
+      border: 1px solid var(--qb-border);
+      border-radius: 5px;
+      font-size: 12.5px;
+      color: var(--qb-text);
+      background: #ffffff;
+    }
+    input[type="text"]:focus, input[type="month"]:focus, select:focus {
+      outline: none;
+      border-color: var(--qb-blue);
+      box-shadow: 0 0 0 2px rgba(0, 119, 197, 0.14);
+    }
+    .num-input {
+      width: 125px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
     }
 
     /* Main Container */
     .qb-container {
       max-width: 1480px;
       margin: 0 auto;
-      padding: 18px 24px 48px;
+      padding: 16px 20px 48px;
     }
 
-    /* Workspace Control Strip (Upload, Period, Snapshots) */
-    .qb-workspace-bar {
-      background: var(--qb-card);
-      border: 1px solid var(--qb-border);
-      border-radius: var(--radius);
-      box-shadow: var(--qb-shadow);
-      padding: 12px 16px;
-      margin-bottom: 14px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .qb-dropzone {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 7px 14px;
-      border: 1.5px dashed #9ca3af;
-      border-radius: 6px;
-      background: #f9fafb;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .qb-dropzone:hover,
-    .qb-dropzone.dragover {
-      border-color: var(--qb-green);
-      background: var(--qb-green-soft);
-    }
-
-    .qb-field-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .qb-label {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--qb-text-muted);
-    }
-
-    input[type="text"],
-    input[type="number"],
-    input[type="month"],
-    select {
-      font-family: inherit;
-      font-size: 13px;
-      color: var(--qb-text);
-      background: #ffffff;
-      border: 1px solid var(--qb-border);
-      border-radius: 6px;
-      padding: 6px 10px;
-      outline: none;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-
-    input[type="text"]:focus,
-    input[type="number"]:focus,
-    input[type="month"]:focus,
-    select:focus {
-      border-color: var(--qb-green);
-      box-shadow: 0 0 0 3px rgba(44, 160, 28, 0.15);
-    }
-
-    /* Pilot POS & 7% Base Rent Bar */
-    .qb-pilot-bar {
-      background: var(--qb-card);
-      border: 1px solid var(--qb-border);
-      border-left: 4px solid var(--qb-blue);
-      border-radius: var(--radius);
-      box-shadow: var(--qb-shadow);
-      padding: 10px 16px;
-      margin-bottom: 14px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .qb-switch-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 700;
-      color: var(--qb-text);
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .qb-switch-label input[type="checkbox"] {
-      width: 16px;
-      height: 16px;
-      accent-color: var(--qb-green);
-      cursor: pointer;
-    }
-
-    .qb-pilot-inputs {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .qb-pill-info {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      background: var(--qb-blue-soft);
-      color: #0369a1;
-    }
-
-    /* KPI Strip */
+    /* KPI Cards */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 12px;
       margin-bottom: 16px;
     }
-
     .kpi-card {
       background: var(--qb-card);
       border: 1px solid var(--qb-border);
-      border-top: 3px solid var(--qb-green);
-      border-radius: var(--radius);
-      padding: 12px 14px;
-      box-shadow: var(--qb-shadow);
+      border-left: 4px solid var(--qb-green);
+      border-radius: 6px;
+      padding: 11px 14px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
-
-    .kpi-card.amber {
-      border-top-color: var(--qb-amber);
-    }
-
-    .kpi-card.blue {
-      border-top-color: var(--qb-blue);
-    }
-
-    .kpi-card.red {
-      border-top-color: var(--qb-red);
-    }
-
+    .kpi-card.blue { border-left-color: var(--qb-blue); }
+    .kpi-card.amber { border-left-color: #d97706; }
+    .kpi-card.red { border-left-color: var(--qb-red); }
     .kpi-title {
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
       color: var(--qb-text-muted);
-      margin-bottom: 4px;
+      letter-spacing: 0.3px;
     }
-
     .kpi-value {
       font-size: 19px;
       font-weight: 800;
       color: var(--qb-text);
+      margin: 4px 0 2px;
       font-variant-numeric: tabular-nums;
     }
-
     .kpi-sub {
       font-size: 11.5px;
       color: var(--qb-text-secondary);
-      margin-top: 2px;
     }
 
-    /* QuickBooks Sub-Navigation Tabs */
+    /* Tabs */
     .qb-tabs {
       display: flex;
       flex-wrap: wrap;
       gap: 4px;
       border-bottom: 2px solid var(--qb-border);
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
-
     .tab-btn {
+      padding: 9px 15px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--qb-text-secondary);
       background: transparent;
       border: none;
       border-bottom: 3px solid transparent;
       margin-bottom: -2px;
-      padding: 10px 18px;
-      font-family: inherit;
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--qb-text-secondary);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      transition: all 0.15s ease;
+      gap: 7px;
     }
-
-    .tab-btn:hover {
-      color: var(--qb-text);
-      background: rgba(255, 255, 255, 0.6);
-    }
-
+    .tab-btn:hover { color: var(--qb-text); background: rgba(0,0,0,0.02); }
     .tab-btn.active {
       color: var(--qb-green-hover);
       border-bottom-color: var(--qb-green);
-      font-weight: 700;
       background: #ffffff;
       border-radius: 6px 6px 0 0;
     }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
 
-    .tab-panel {
-      display: none;
-    }
-
-    .tab-panel.active {
-      display: block;
-    }
-
-    /* QuickBooks Cards & Tables */
+    /* Cards & Tables */
     .qb-card {
       background: var(--qb-card);
       border: 1px solid var(--qb-border);
-      border-radius: var(--radius);
-      box-shadow: var(--qb-shadow);
+      border-radius: 6px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+      margin-bottom: 18px;
       overflow: hidden;
-      margin-bottom: 16px;
     }
-
     .qb-card-header {
-      padding: 14px 18px;
+      padding: 12px 16px;
       border-bottom: 1px solid var(--qb-border-light);
-      background: #ffffff;
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      align-items: center;
+      gap: 10px;
+      background: #ffffff;
     }
-
-    .qb-card-title {
+    .qb-card-header h2 {
+      margin: 0;
       font-size: 15px;
       font-weight: 700;
-      margin: 0;
-      color: var(--qb-text);
     }
-
     .qb-card-sub {
       font-size: 12px;
       color: var(--qb-text-muted);
-      margin: 2px 0 0;
-    }
-
-    .qb-toolbar {
-      padding: 10px 18px;
-      background: var(--qb-card-alt);
-      border-bottom: 1px solid var(--qb-border-light);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
+      margin-top: 2px;
     }
 
     .table-wrap {
       width: 100%;
       overflow-x: auto;
     }
-
-    table {
+    table.qb-table {
       width: 100%;
       border-collapse: collapse;
       font-size: 13px;
     }
-
-    th {
-      background: #f3f4f6;
+    table.qb-table th {
+      background: #f8fafc;
       color: var(--qb-text-secondary);
       font-weight: 700;
       font-size: 11.5px;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.3px;
+      padding: 9px 12px;
       text-align: left;
-      padding: 10px 12px;
-      border-bottom: 1.5px solid var(--qb-border);
+      border-bottom: 2px solid var(--qb-border);
       white-space: nowrap;
-      position: sticky;
-      top: 0;
-      z-index: 5;
     }
-
-    td {
+    table.qb-table td {
       padding: 8px 12px;
       border-bottom: 1px solid var(--qb-border-light);
       vertical-align: middle;
-      color: var(--qb-text);
     }
-
-    tbody tr:hover td {
-      background: #f8fafc;
-    }
-
-    .num,
-    th.num,
-    td.num {
+    table.qb-table tbody tr:hover { background: #f9fafb; }
+    table.qb-table th.num, table.qb-table td.num {
       text-align: right;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
 
-    /* P&L Structural Rows */
     tr.sec-header td {
-      background: #eef2f6;
+      background: #f1f5f9 !important;
       color: #1e293b;
       font-weight: 800;
       font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 9px 12px;
-      border-top: 1px solid var(--qb-border);
-      border-bottom: 1px solid var(--qb-border);
-    }
-
-    tr.subtotal-row td {
-      background: #f8fafc;
-      font-weight: 700;
-      color: #0f172a;
+      letter-spacing: 0.3px;
       border-top: 1px solid #cbd5e1;
       border-bottom: 1px solid #cbd5e1;
     }
-
+    tr.subtotal-row td {
+      background: #f8fafc !important;
+      font-weight: 700;
+      border-top: 1px solid #9ca3af;
+      border-bottom: 1px solid #9ca3af;
+    }
     tr.kpi-row td {
-      background: var(--qb-amber-soft);
+      background: var(--qb-blue-soft) !important;
+      color: #0c4a6e;
       font-weight: 800;
-      color: #78350f;
-      border-top: 1px solid #fcd34d;
-      border-bottom: 1.5px solid #f59e0b;
+      border-top: 1px solid #93c5fd;
+      border-bottom: 1px solid #93c5fd;
     }
-
     tr.final-row td {
-      background: var(--qb-green-soft);
-      font-weight: 800;
-      font-size: 14px;
+      background: var(--qb-green-soft) !important;
       color: #14532d;
-      border-top: 2px solid var(--qb-green);
-      border-bottom: 2px solid var(--qb-green);
+      font-weight: 800;
+      font-size: 13.5px;
+      border-top: 1.5px solid var(--qb-green);
+      border-bottom: 3px double var(--qb-green);
     }
 
-    /* Status Badges */
+    /* Sticky MoM Columns */
+    .mom-sticky-1 {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: inherit;
+    }
+    thead .mom-sticky-1 { background: #f8fafc; z-index: 3; }
+    .mom-sticky-2 {
+      position: sticky;
+      left: 255px;
+      z-index: 2;
+      background: inherit;
+      border-right: 2px solid var(--qb-border);
+    }
+    thead .mom-sticky-2 { background: #f8fafc; z-index: 3; }
+    tbody tr:not(.sec-header):not(.subtotal-row):not(.kpi-row):not(.final-row) .mom-sticky-1,
+    tbody tr:not(.sec-header):not(.subtotal-row):not(.kpi-row):not(.final-row) .mom-sticky-2 {
+      background: #ffffff;
+    }
+
+    /* Badges */
     .badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 3px 8px;
+      display: inline-block;
+      padding: 2px 8px;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
       white-space: nowrap;
     }
+    .badge-green { background: var(--qb-green-soft); color: var(--qb-green-hover); }
+    .badge-blue { background: var(--qb-blue-soft); color: var(--qb-blue); }
+    .badge-amber { background: var(--qb-amber-soft); color: var(--qb-amber); }
+    .badge-red { background: var(--qb-red-soft); color: var(--qb-red); }
+    .badge-gray { background: #f3f4f6; color: #374151; }
 
-    .badge-ok,
-    .badge-green {
-      background: #dcfce7;
-      color: #166534;
-    }
-
-    .badge-warn,
-    .badge-amber {
-      background: #fef3c7;
-      color: #92400e;
-    }
-
-    .badge-excl,
-    .badge-gray {
-      background: #f1f5f9;
-      color: #475569;
-    }
-
-    .badge-blue {
-      background: #e0f2fe;
-      color: #075985;
-    }
-
-    /* Inline Amount Edit in Audit Table */
     .audit-amt-input {
-      width: 110px;
+      width: 112px;
       text-align: right;
       font-variant-numeric: tabular-nums;
       font-weight: 600;
-      padding: 4px 8px;
+      padding: 4px 7px;
     }
 
     /* Modals */
@@ -571,210 +406,171 @@
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.55);
-      z-index: 100;
+      background: rgba(17, 24, 39, 0.55);
+      z-index: 9990;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
     }
-
-    .modal-backdrop.open {
-      display: flex;
-    }
-
+    .modal-backdrop.open { display: flex; }
     .modal-box {
       background: #ffffff;
-      border: 1px solid var(--qb-border);
-      border-radius: 10px;
-      box-shadow: var(--qb-shadow-lg);
+      border-radius: 8px;
       width: 100%;
-      max-width: 780px;
+      max-width: 860px;
       max-height: 90vh;
       display: flex;
       flex-direction: column;
+      box-shadow: 0 20px 35px rgba(0,0,0,0.25);
       overflow: hidden;
     }
-
     .modal-header {
-      padding: 14px 20px;
-      background: var(--qb-nav-bg);
+      padding: 13px 18px;
+      background: var(--qb-dark);
       color: #ffffff;
-      border-bottom: 3px solid var(--qb-green);
       display: flex;
-      align-items: center;
       justify-content: space-between;
+      align-items: center;
     }
-
-    .modal-header h3 {
-      margin: 0;
-      font-size: 15.5px;
-      font-weight: 700;
-    }
-
+    .modal-header h3 { margin: 0; font-size: 15px; }
     .modal-body {
-      padding: 18px 20px;
+      padding: 16px 18px;
       overflow-y: auto;
       flex: 1;
     }
-
     .modal-footer {
-      padding: 12px 20px;
-      background: #f9fafb;
-      border-top: 1px solid var(--qb-border-light);
+      padding: 11px 18px;
+      background: #f8fafc;
+      border-top: 1px solid var(--qb-border);
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+      justify-content: flex-end;
+      gap: 8px;
     }
 
-    /* Toast Notification */
+    /* Toast */
     #toast {
       position: fixed;
-      bottom: 22px;
-      right: 22px;
-      background: var(--qb-nav-bg);
+      bottom: 18px;
+      right: 18px;
+      background: #111827;
       color: #ffffff;
-      border-left: 4px solid var(--qb-green);
-      padding: 11px 16px;
-      border-radius: 8px;
+      padding: 10px 16px;
+      border-radius: 6px;
       font-size: 13px;
       font-weight: 600;
-      box-shadow: var(--qb-shadow-lg);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.22);
       opacity: 0;
       pointer-events: none;
       transform: translateY(10px);
-      transition: all 0.2s ease;
-      z-index: 200;
-      max-width: 440px;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 9999;
     }
-
-    #toast.show {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    @media (max-width: 768px) {
-      .qb-topbar,
-      .qb-container {
-        padding-left: 14px;
-        padding-right: 14px;
-      }
-    }
+    #toast.show { opacity: 1; transform: translateY(0); }
   </style>
 </head>
 <body>
 
-  <!-- TOP QUICKBOOKS HEADER -->
+  <!-- TOP HEADER -->
   <header class="qb-topbar">
     <div class="qb-brand">
-      <div class="qb-logo-badge">qb</div>
+      <span class="qb-logo-pill">SPUR 2026 USAR</span>
       <div>
-        <h1 class="qb-brand-title">Sabino Canyon Spur — 2026 P&amp;L Mapper</h1>
-        <p class="qb-brand-sub" id="activeReportMeta">USAR 2026 Chart of Accounts &bull; Western Cape Mall Store &bull; Zero-Backend Ledger</p>
+        <h1>Sabino Canyon Spur &mdash; P&amp;L &amp; Cashbook Reconciliation</h1>
+        <div class="qb-brand-meta" id="activeReportMeta">Loading active report...</div>
       </div>
     </div>
-
     <div class="qb-top-actions">
-      <button type="button" class="btn btn-dark-ghost btn-sm" id="btnRulesModal">
-        Vendor Rules &amp; Backup <span class="badge badge-green" id="ruleCountBadge">0</span>
+      <button type="button" class="btn" id="btnManageRules">
+        Vendor Rules &amp; Templates <span class="badge badge-green" id="ruleCountBadge">0</span>
       </button>
-      <button type="button" class="btn btn-dark-ghost btn-sm" id="btnExportPdf">Export P&amp;L PDF</button>
-      <button type="button" class="btn btn-qb btn-sm" id="btnExportXlsx">Export 3-Tab Excel</button>
+      <button type="button" class="btn btn-primary" id="btnExportExcel">Export 2026 Excel (.xlsx)</button>
+      <button type="button" class="btn btn-spur" id="btnExportPdf">Print / Save Spur PDF</button>
     </div>
   </header>
 
-  <main class="qb-container">
-
-    <!-- WORKSPACE & SNAPSHOT BAR -->
-    <section class="qb-workspace-bar">
-      <div class="qb-field-group">
-        <label class="qb-dropzone" id="dropzone" for="fileInput" title="Drop Management Report CSV/Excel here or click to browse">
-          <strong style="color:var(--qb-green-hover);">+ Upload Management Report</strong>
-          <span style="color:var(--qb-text-muted); font-size:12px;">(.csv, .xlsx, .xls)</span>
-          <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" style="display:none;" />
-        </label>
-        <button type="button" class="btn btn-sm" id="btnLoadSample">Load Sample CSV</button>
-      </div>
-
-      <div class="qb-field-group">
-        <span class="qb-label">Period:</span>
-        <input type="month" id="reportPeriodInput" />
-
-        <span class="qb-label" style="margin-left:6px;">Saved Months:</span>
-        <select id="savedReportsSelect" style="min-width:190px;">
-          <option value="">-- Current Working Draft --</option>
-        </select>
-        <button type="button" class="btn btn-qb btn-sm" id="btnSaveSnapshot">Save Month</button>
-        <button type="button" class="btn btn-danger-outline btn-sm" id="btnDeleteSnapshot" title="Delete selected saved month">Delete</button>
-      </div>
-    </section>
-
-    <!-- PILOT POS & AUTO 7% BASE RENT BAR -->
-    <section class="qb-pilot-bar">
-      <label class="qb-switch-label">
-        <input type="checkbox" id="chkPilotMode" />
-        <span>Pilot POS Mode (Override Cashbook Income, COGS &amp; Auto-Set 7% Base Rent)</span>
+  <!-- FILE, PERIOD & SNAPSHOT CONTROL BAR -->
+  <div class="qb-control-bar">
+    <div class="qb-control-group">
+      <label class="btn btn-blue" style="cursor:pointer;">
+        Upload CSV / Excel
+        <input type="file" id="csvFileInput" accept=".csv,.xlsx,.xls" style="display:none;" />
       </label>
+      <button type="button" class="btn" id="btnLoadSample">Load Sample CSV</button>
+      <label style="font-weight:600; margin-left:6px;">
+        Period:
+        <input type="month" id="reportPeriodInput" value="2026-11" />
+      </label>
+    </div>
 
-      <div class="qb-pilot-inputs">
-        <span class="qb-label">Pilot Turnover (Excl. VAT):</span>
-        <input type="text" id="pilotTurnoverInput" placeholder="0.00" style="width:130px; text-align:right; font-variant-numeric:tabular-nums;" />
+    <div class="qb-control-group">
+      <select id="savedReportsSelect" style="min-width:240px;"></select>
+      <button type="button" class="btn btn-primary" id="btnSaveSnapshot">Save Snapshot</button>
+      <button type="button" class="btn btn-danger-outline" id="btnDeleteSnapshot">Delete</button>
+    </div>
+  </div>
 
-        <span class="qb-label">Pilot COGS (Excl. VAT):</span>
-        <input type="text" id="pilotCogsInput" placeholder="0.00" style="width:130px; text-align:right; font-variant-numeric:tabular-nums;" />
+  <!-- PILOT POS OVERRIDE & 7.0% BASE RENT BAR -->
+  <div class="qb-pilot-bar">
+    <div class="qb-pilot-inputs">
+      <label style="cursor:pointer;">
+        <input type="checkbox" id="chkPilotMode" />
+        <span>Pilot POS Mode (Manual Excl. VAT Turnover &amp; COGS + Auto 7% Base Rent)</span>
+      </label>
+      <label>
+        Pilot Turnover (Excl. VAT):
+        <input type="text" inputmode="decimal" id="pilotTurnoverInput" class="num-input" value="0.00" onfocus="this.select()" />
+      </label>
+      <label>
+        Pilot COGS (Excl. VAT):
+        <input type="text" inputmode="decimal" id="pilotCogsInput" class="num-input" value="0.00" onfocus="this.select()" />
+      </label>
+    </div>
+    <div id="pilotRentPreview" style="font-weight:700; color:var(--qb-blue);">
+      Base Rent (8010) auto-calculates at 7.0% when Pilot Mode is ON
+    </div>
+  </div>
 
-        <span class="qb-pill-info" id="pilotRentPreview">Base Rent (8010) auto-calculated at 7.0% of Pilot Turnover</span>
-      </div>
-    </section>
-
-    <!-- EXECUTIVE KPI CARDS -->
+  <!-- MAIN WORKSPACE -->
+  <main class="qb-container">
+    <!-- KPI CARDS -->
     <section class="kpi-grid" id="kpiGrid"></section>
 
-    <!-- QUICKBOOKS NAVIGATION TABS -->
-    <nav class="qb-tabs" role="tablist">
-      <button type="button" class="tab-btn active" data-tab="tab-pnl">1. 2026 Income Statement</button>
+    <!-- NAVIGATION TABS -->
+    <nav class="qb-tabs">
+      <button type="button" class="tab-btn active" data-tab="tab-pnl">1. 2026 Income Statement (P&amp;L)</button>
       <button type="button" class="tab-btn" data-tab="tab-audit">
         2. Vendor Mapping Audit <span class="badge badge-amber" id="auditReviewCountBadge">0</span>
       </button>
-      <button type="button" class="tab-btn" data-tab="tab-coa">3. 2026 Chart of Accounts</button>
-      <button type="button" class="tab-btn" data-tab="tab-mom">4. Month-over-Month P&amp;L</button>
+      <button type="button" class="tab-btn" data-tab="tab-mom">3. Month-over-Month (MoM)</button>
+      <button type="button" class="tab-btn" data-tab="tab-coa">4. 2026 Spur COA Reference</button>
     </nav>
 
-    <!-- =================================================================== -->
-    <!-- TAB 1: 2026 INCOME STATEMENT                                        -->
-    <!-- =================================================================== -->
-    <section id="tab-pnl" class="tab-panel active">
+    <!-- TAB 1: 2026 INCOME STATEMENT & CASHBOOK RECONCILIATION -->
+    <section class="tab-panel active" id="tab-pnl">
       <div class="qb-card">
         <div class="qb-card-header">
           <div>
-            <h2 class="qb-card-title">Profit and Loss — 2026 Spur USAR Format</h2>
-            <p class="qb-card-sub" id="pnlSubtitle">Classified store P&amp;L excluding Balance Sheet VAT, CapEx, and excluded lines</p>
+            <h2>2026 Spur USAR Income Statement (P&amp;L)</h2>
+            <div class="qb-card-sub" id="pnlSubtitle">2026 Spur USAR Income Statement</div>
           </div>
-
-          <div class="qb-field-group">
-            <span class="qb-label">VAT Treatment:</span>
-            <select id="vatModeSelect">
-              <option value="INCL">VAT Inclusive (Cashbook As-Is)</option>
-              <option value="EXCL">VAT Exclusive (Strip 15% on Vatable)</option>
-            </select>
-
-            <label class="qb-switch-label" style="font-size:12.5px; font-weight:600; margin-left:8px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <label style="font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
               <input type="checkbox" id="chkHideZero" checked />
-              <span>Hide R 0.00 accounts</span>
+              Hide R 0.00 Rows
             </label>
+            <button type="button" class="btn btn-sm" id="btnExpandAll">Expand All</button>
+            <button type="button" class="btn btn-sm" id="btnCollapseAll">Collapse All</button>
           </div>
         </div>
-
         <div class="table-wrap">
-          <table id="pnlTable">
+          <table class="qb-table">
             <thead>
               <tr>
-                <th>2026 Spur Account Name</th>
-                <th style="width:110px;">GL Code</th>
-                <th style="width:180px;">Classification</th>
-                <th class="num" style="width:160px;">Amount (ZAR)</th>
-                <th class="num" style="width:110px;">% Turnover</th>
+                <th style="width:46%;">Account Description (Click row to drill down)</th>
+                <th style="width:10%;">GL Code</th>
+                <th style="width:20%;">Section / Group</th>
+                <th class="num" style="width:14%;">Amount (ZAR)</th>
+                <th class="num" style="width:10%;">% Turnover</th>
               </tr>
             </thead>
             <tbody id="pnlTableBody"></tbody>
@@ -782,21 +578,20 @@
         </div>
       </div>
 
-      <!-- Cashbook Reconciliation Bridge Card -->
       <div class="qb-card">
         <div class="qb-card-header">
           <div>
-            <h2 class="qb-card-title">Cashbook Surplus &amp; Pilot POS Reconciliation Bridge</h2>
-            <p class="qb-card-sub">Reconciles 2026 Net Profit Before Tax back to raw source cashbook surplus</p>
+            <h2>Cashbook to 2026 P&amp;L Reconciliation Bridge</h2>
+            <div class="qb-card-sub">Reconciles 2026 Net Profit Before Tax back to raw source cash inflows and outflows</div>
           </div>
         </div>
         <div class="table-wrap">
-          <table>
+          <table class="qb-table">
             <thead>
               <tr>
-                <th>Reconciliation Line Item</th>
-                <th class="num" style="width:170px;">Amount (ZAR)</th>
-                <th>Accounting Driver</th>
+                <th style="width:46%;">Reconciliation Component</th>
+                <th class="num" style="width:16%;">Amount (ZAR)</th>
+                <th style="width:38%;">Accounting Explanation</th>
               </tr>
             </thead>
             <tbody id="bridgeTableBody"></tbody>
@@ -805,60 +600,48 @@
       </div>
     </section>
 
-    <!-- =================================================================== -->
-    <!-- TAB 2: VENDOR MAPPING AUDIT                                         -->
-    <!-- =================================================================== -->
-    <section id="tab-audit" class="tab-panel">
+    <!-- TAB 2: VENDOR MAPPING & RECLASSIFICATION AUDIT -->
+    <section class="tab-panel" id="tab-audit">
       <div class="qb-card">
         <div class="qb-card-header">
           <div>
-            <h2 class="qb-card-title">Banking &amp; Vendor Mapping Audit</h2>
-            <p class="qb-card-sub">Click the green &#10003; to confirm suggested mappings, reassign any GL code (including Excluded lines), or split receipts</p>
+            <h2>Vendor Mapping &amp; Reclassification Audit</h2>
+            <div class="qb-card-sub" id="auditSummaryStrip">Showing all transactions</div>
           </div>
-
-          <div class="qb-field-group">
-            <button type="button" class="btn btn-qb btn-sm" id="btnOpenAddLine">+ Add Manual Line</button>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <input type="text" id="auditSearch" placeholder="Search vendor, GL code, ID..." style="width:210px;" />
+            <select id="auditSectionFilter">
+              <option value="ALL">All Source Columns</option>
+              <option value="Income">Income</option>
+              <option value="COGS">COGS</option>
+              <option value="OPEX">OPEX</option>
+              <option value="NonOPEX">NonOPEX</option>
+              <option value="Labour">Labour</option>
+              <option value="Debit Orders">Debit Orders</option>
+            </select>
+            <select id="auditStatusFilter">
+              <option value="ALL">All Statuses</option>
+              <option value="NEEDS_REVIEW">Needs Review / Audit Flag</option>
+              <option value="RECLASSIFIED">Reclassified Across Sections</option>
+              <option value="RETAINED">Retained / Confirmed</option>
+              <option value="EXCLUDED">Excluded / Balance Sheet / Pilot</option>
+              <option value="SPLIT">Split Child Lines</option>
+            </select>
+            <button type="button" class="btn btn-primary" id="btnAddAuditLine">+ Add Manual Line</button>
           </div>
         </div>
-
-        <div class="qb-toolbar">
-          <input type="text" id="auditSearch" placeholder="Search vendor, audit ID, GL code, amount, or notes..." style="flex:1.5; min-width:220px;" />
-
-          <select id="auditSectionFilter" style="min-width:165px;">
-            <option value="ALL">All Source Sections</option>
-            <option value="Income">Income</option>
-            <option value="COGS">COGS</option>
-            <option value="Labour">Labour</option>
-            <option value="OPEX">OPEX</option>
-            <option value="Debit Orders">Debit Orders</option>
-            <option value="NonOPEX">NonOPEX</option>
-            <option value="Manual">Manual</option>
-          </select>
-
-          <select id="auditStatusFilter" style="min-width:190px;">
-            <option value="ALL">All Mapping Statuses</option>
-            <option value="NEEDS_REVIEW">Needs Review</option>
-            <option value="RECLASSIFIED">Reclassified Across Sections</option>
-            <option value="RETAINED">Retained in Category</option>
-            <option value="EXCLUDED">Excluded / Non-P&amp;L</option>
-            <option value="SPLIT">Split Transactions</option>
-          </select>
-
-          <div id="auditSummaryStrip" style="margin-left:auto; font-size:12px; font-weight:600; color:var(--qb-text-secondary);"></div>
-        </div>
-
         <div class="table-wrap">
-          <table id="auditTable">
+          <table class="qb-table">
             <thead>
               <tr>
-                <th style="width:95px;">Audit ID</th>
-                <th style="width:110px;">Source</th>
-                <th style="width:65px;">Row</th>
-                <th>Vendor / Transaction Description</th>
-                <th class="num" style="width:140px;">Amount (ZAR)</th>
-                <th style="width:310px;">Mapped 2026 GL Account</th>
-                <th style="width:195px;">Status</th>
-                <th style="width:120px;">Actions</th>
+                <th>ID</th>
+                <th>Source Col</th>
+                <th>Row</th>
+                <th>Vendor / Description &amp; Audit Note</th>
+                <th class="num">Amount (ZAR)</th>
+                <th>2026 GL Account</th>
+                <th>Status</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="auditTableBody"></tbody>
@@ -867,85 +650,33 @@
       </div>
     </section>
 
-    <!-- =================================================================== -->
-    <!-- TAB 3: 2026 CHART OF ACCOUNTS                                       -->
-    <!-- =================================================================== -->
-    <section id="tab-coa" class="tab-panel">
+    <!-- TAB 3: MONTH-OVER-MONTH (MoM) -->
+    <section class="tab-panel" id="tab-mom">
       <div class="qb-card">
         <div class="qb-card-header">
           <div>
-            <h2 class="qb-card-title">2026 Spur USAR Chart of Accounts Reference</h2>
-            <p class="qb-card-sub">Western Cape mall configuration (excludes COIDA/Bargaining Council; includes 7490 Spur Foundation / FTF &amp; 7220 EasiShoppe LP Gas)</p>
+            <h2>Month-over-Month (MoM) P&amp;L Comparison</h2>
+            <div class="qb-card-sub" id="momSummaryStrip">Comparing financial year periods</div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <select id="momCycleSelect">
+              <option value="OCT_FEB" selected>Oct &ndash; Feb (Current FY Tail)</option>
+              <option value="MAR_SEP">Mar &ndash; Sep (New FY Cycle)</option>
+            </select>
+            <select id="momStartYearSelect">
+              <option value="2026" selected>2026 / 2027</option>
+              <option value="2027">2027 / 2028</option>
+            </select>
+            <button type="button" class="btn btn-sm" id="btnResetMomOverrides">Reset Slots to Auto</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnExportMomExcel">Export MoM Excel</button>
+            <button type="button" class="btn btn-spur btn-sm" id="btnExportMomPdf">Print / Save MoM PDF</button>
           </div>
         </div>
 
-        <div class="qb-toolbar">
-          <input type="text" id="coaSearch" placeholder="Search GL code, account name, or mapping keywords..." style="flex:1.4; min-width:220px;" />
-          <select id="coaSectionFilter" style="min-width:230px;">
-            <option value="ALL">All 2026 P&amp;L Sections</option>
-            <option value="REV">1. Revenue (4000–4999)</option>
-            <option value="COGS">2. Cost of Sales / COGS (5000–5999)</option>
-            <option value="LABOUR">3. Labour &amp; People Costs (6000–6999)</option>
-            <option value="OPEX">4. Controllable Operating Expenses (7000–7999)</option>
-            <option value="OCC">5. Occupancy &amp; Fixed Overheads (8000–8499)</option>
-            <option value="BELOW">6. Non-Operating &amp; Finance Costs (8500–8999)</option>
-            <option value="BS">7. Balance Sheet &amp; Excluded Items</option>
-          </select>
-        </div>
+        <div id="momSlotSelectors" style="padding:10px 16px; border-bottom:1px solid var(--qb-border-light); display:flex; flex-wrap:wrap; gap:8px; background:#ffffff;"></div>
 
         <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:105px;">GL Code</th>
-                <th>2026 Account Name</th>
-                <th style="width:185px;">P&amp;L Classification</th>
-                <th style="width:105px;">VAT Status</th>
-                <th class="num" style="width:155px;">Active Total (ZAR)</th>
-                <th>Auto-Mapping Keywords &amp; Notes</th>
-              </tr>
-            </thead>
-            <tbody id="coaTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- TAB 4: MONTH-OVER-MONTH P&L                                         -->
-    <!-- =================================================================== -->
-    <section id="tab-mom" class="tab-panel">
-      <div class="qb-card">
-        <div class="qb-card-header">
-          <div>
-            <h2 class="qb-card-title">Month-over-Month Financial Year Comparison (Mar – Feb)</h2>
-            <p class="qb-card-sub">Compare saved monthly P&amp;L snapshots side-by-side with FY YTD totals</p>
-          </div>
-
-          <div class="qb-field-group">
-            <button type="button" class="btn btn-sm" id="btnExportMomPdf">Export MoM PDF</button>
-            <button type="button" class="btn btn-qb btn-sm" id="btnExportMomXlsx">Export MoM Excel</button>
-          </div>
-        </div>
-
-        <div class="qb-toolbar">
-          <span class="qb-label">Financial Year:</span>
-          <select id="momFySelect" style="min-width:175px;"></select>
-
-          <span class="qb-label">View Detail:</span>
-          <select id="momDetailSelect" style="min-width:190px;">
-            <option value="DETAIL">Full GL Account Detail</option>
-            <option value="SUMMARY">Category Totals &amp; KPIs Only</option>
-          </select>
-
-          <label class="qb-switch-label" style="font-size:12.5px; font-weight:600; margin-left:6px;">
-            <input type="checkbox" id="chkMomShowPct" />
-            <span>Show % of Turnover</span>
-          </label>
-        </div>
-
-        <div class="table-wrap" id="momTableContainer">
-          <table id="momTable">
+          <table class="qb-table">
             <thead id="momTableHead"></thead>
             <tbody id="momTableBody"></tbody>
           </table>
@@ -953,166 +684,182 @@
       </div>
     </section>
 
-  </main>
-
-  <!-- ===================================================================== -->
-  <!-- SPLIT TRANSACTION MODAL                                               -->
-  <!-- ===================================================================== -->
-  <div class="modal-backdrop" id="splitModalBackdrop">
-    <div class="modal-box">
-      <div class="modal-header">
-        <div>
-          <h3>Split Transaction Across 2026 GL Accounts</h3>
-          <div id="splitModalSubtitle" style="font-size:12px; color:#d1d5db; margin-top:2px;"></div>
-        </div>
-        <button type="button" class="btn btn-dark-ghost btn-sm" id="btnCloseSplitModal">&times;</button>
-      </div>
-
-      <div class="modal-body">
-        <div class="qb-toolbar" style="border:1px solid var(--qb-border-light); border-radius:6px; margin-bottom:12px;">
-          <span class="qb-label">Saved Split Template:</span>
-          <select id="splitTemplateSelect" style="flex:1; min-width:180px;">
-            <option value="">-- Select Template --</option>
-          </select>
-          <button type="button" class="btn btn-sm" id="btnApplySplitTemplate">Apply Template</button>
-          <button type="button" class="btn btn-danger-outline btn-sm" id="btnDeleteSplitTemplate">Delete</button>
-        </div>
-        <div id="splitTemplateLoadedHint" style="font-size:12px; color:var(--qb-green-hover); font-weight:600; margin-bottom:8px;"></div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Split Description</th>
-                <th style="width:140px;">Amount (ZAR)</th>
-                <th style="width:260px;">2026 GL Account</th>
-                <th style="width:55px;"></th>
-              </tr>
-            </thead>
-            <tbody id="splitRowsBody"></tbody>
-          </table>
-        </div>
-
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-top:12px;">
-          <button type="button" class="btn btn-sm" id="btnAddSplitSubRow">+ Add Split Row</button>
-          <div id="splitTotalCheck" style="font-weight:700; font-size:13px;"></div>
-        </div>
-
-        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; padding-top:12px; border-top:1px solid var(--qb-border-light);">
-          <input type="text" id="splitNewTemplateName" placeholder="Template name (e.g. Market Rent + Electricity Split)" style="flex:1; min-width:220px;" />
-          <button type="button" class="btn btn-sm" id="btnSaveSplitTemplate">Save as Reusable Template</button>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn" id="btnCancelSplit">Cancel</button>
-        <button type="button" class="btn btn-qb" id="btnConfirmSplit">Apply Split to P&amp;L</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- ADD MANUAL LINE MODAL                                                 -->
-  <!-- ===================================================================== -->
-  <div class="modal-backdrop" id="addLineModalBackdrop">
-    <div class="modal-box" style="max-width:520px;">
-      <div class="modal-header">
-        <h3>Add Manual Journal / P&amp;L Adjustment Line</h3>
-        <button type="button" class="btn btn-dark-ghost btn-sm" id="btnCloseAddModal">&times;</button>
-      </div>
-
-      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
-        <div>
-          <label class="qb-label" style="display:block; margin-bottom:4px;">Source Section</label>
-          <select id="addLineSection" style="width:100%;">
-            <option value="OPEX">OPEX</option>
-            <option value="COGS">COGS</option>
-            <option value="Labour">Labour</option>
-            <option value="Debit Orders">Debit Orders</option>
-            <option value="NonOPEX">NonOPEX</option>
-            <option value="Income">Income</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="qb-label" style="display:block; margin-bottom:4px;">Vendor / Description</label>
-          <input type="text" id="addLineVendor" placeholder="e.g. Accrual — Monthly Municipal Rates" style="width:100%;" />
-        </div>
-
-        <div>
-          <label class="qb-label" style="display:block; margin-bottom:4px;">Amount (ZAR)</label>
-          <input type="text" id="addLineAmount" placeholder="0.00" style="width:100%;" />
-        </div>
-
-        <div>
-          <label class="qb-label" style="display:block; margin-bottom:4px;">2026 GL Account</label>
-          <select id="addLineCode" style="width:100%;"></select>
-        </div>
-
-        <div>
-          <label class="qb-label" style="display:block; margin-bottom:4px;">Audit Note</label>
-          <input type="text" id="addLineNote" placeholder="Optional note for audit trail" style="width:100%;" />
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn" id="btnCancelAddLine">Cancel</button>
-        <button type="button" class="btn btn-qb" id="btnConfirmAddLine">Add Line to P&amp;L</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- VENDOR RULES & JSON BACKUP MODAL                                      -->
-  <!-- ===================================================================== -->
-  <div class="modal-backdrop" id="rulesModalBackdrop">
-    <div class="modal-box" style="max-width:860px;">
-      <div class="modal-header">
-        <h3>Saved Vendor Mapping Rules &amp; Full Browser Backup</h3>
-        <button type="button" class="btn btn-dark-ghost btn-sm" id="btnCloseModal">&times;</button>
-      </div>
-
-      <div class="modal-body">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
-          <span style="font-size:12.5px; color:var(--qb-text-secondary);">
-            Custom vendor rules automatically apply to future Management Report uploads.
-          </span>
-          <div class="qb-field-group">
-            <button type="button" class="btn btn-qb btn-sm" id="btnExportJson">Download JSON Backup</button>
-            <label class="btn btn-sm" style="margin:0; cursor:pointer;">
-              Restore JSON Backup
-              <input type="file" id="jsonImportInput" accept=".json" style="display:none;" />
-            </label>
-            <button type="button" class="btn btn-danger-outline btn-sm" id="btnResetRules">Reset Custom Rules</button>
+    <!-- TAB 4: 2026 COA REFERENCE -->
+    <section class="tab-panel" id="tab-coa">
+      <div class="qb-card">
+        <div class="qb-card-header">
+          <div>
+            <h2>2026 Spur USAR Chart of Accounts Reference (Effective Nov 2026+)</h2>
+            <div class="qb-card-sub">Single-source GL hierarchy, VAT status, and auto-classification keywords</div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <input type="text" id="coaSearch" placeholder="Search GL code, account name, keyword..." style="width:240px;" />
+            <select id="coaSectionFilter">
+              <option value="ALL">All Sections</option>
+              <option value="REV">1. Revenue (4000&ndash;4999)</option>
+              <option value="COGS">2. Cost of Sales (5000&ndash;5999)</option>
+              <option value="LABOUR">3. Labour &amp; People (6000&ndash;6999)</option>
+              <option value="OPEX">4. Controllable OPEX (7000&ndash;7999)</option>
+              <option value="OCC">5. Occupancy &amp; Fixed (8000&ndash;8499)</option>
+              <option value="BELOW">6. Non-Operating (8500&ndash;8999)</option>
+              <option value="BS">7. Balance Sheet &amp; Excluded</option>
+            </select>
           </div>
         </div>
-
         <div class="table-wrap">
-          <table>
+          <table class="qb-table">
             <thead>
               <tr>
-                <th>Vendor Match Key</th>
-                <th>Vendor Name</th>
-                <th>Assigned 2026 GL</th>
-                <th>Rule Note</th>
-                <th style="width:80px;">Action</th>
+                <th>GL Code</th>
+                <th>Account Description</th>
+                <th>Section / Group</th>
+                <th>VAT Status</th>
+                <th class="num">Active Report Total</th>
+                <th>Auto-Mapping Keywords</th>
+              </tr>
+            </thead>
+            <tbody id="coaTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL 1: MANAGE VENDOR RULES & SPLIT TEMPLATES -->
+  <div class="modal-backdrop" id="rulesModalBackdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Saved Vendor Mapping Rules &amp; Recurring Split Templates</h3>
+        <button type="button" class="btn btn-sm" id="btnCloseRulesModal">&times; Close</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+          <div style="font-size:12.5px; color:var(--qb-text-secondary);">
+            Rules apply automatically to November 2026+ reports (`2026-11` onwards).
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm" id="btnExportRules">Export JSON Backup</button>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              Import JSON
+              <input type="file" id="importRulesInput" accept=".json" style="display:none;" />
+            </label>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="btnClearRules">Clear All</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="qb-table">
+            <thead>
+              <tr>
+                <th>Normalized Key</th>
+                <th>Vendor / Template Name</th>
+                <th>Mapped GL Account</th>
+                <th>Rule Notes</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody id="rulesTableBody"></tbody>
           </table>
         </div>
       </div>
+    </div>
+  </div>
 
+  <!-- MODAL 2: SPLIT TRANSACTION & RECURRING SPLIT TEMPLATES -->
+  <div class="modal-backdrop" id="splitModalBackdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h3>Split Transaction Across Multiple 2026 GL Accounts</h3>
+          <div id="splitModalSubtitle" style="font-size:12px; color:#d1d5db; margin-top:2px;"></div>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnCloseSplitModal">&times; Close</button>
+      </div>
+      <div class="modal-body">
+        <div style="background:#f8fafc; border:1px solid var(--qb-border); border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px;">
+            <strong style="font-size:12px;">Recurring Templates:</strong>
+            <select id="splitTemplateSelect" style="flex:1; min-width:210px;"></select>
+            <button type="button" class="btn btn-sm" id="btnLoadSplitTemplate">Load Template</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="btnDeleteSplitTemplate">Delete</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <input type="text" id="splitNewTemplateName" placeholder="Template name (e.g. Mall Rental & Ops Split)" style="flex:1; min-width:210px;" />
+            <button type="button" class="btn btn-blue btn-sm" id="btnSaveSplitTemplate">Save Split as Template</button>
+            <span id="splitTemplateLoadedHint" style="font-size:11.5px; color:var(--qb-green-hover); font-weight:600;"></span>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div id="splitTotalCheck" style="font-weight:700; font-size:13px;"></div>
+          <button type="button" class="btn btn-sm" id="btnAddSplitRow">+ Add Split Line</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="qb-table">
+            <thead>
+              <tr>
+                <th style="width:38%;">Split Line Description</th>
+                <th style="width:18%;">Amount (ZAR)</th>
+                <th style="width:32%;">2026 GL Account</th>
+                <th style="width:12%;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="splitRowsBody"></tbody>
+          </table>
+        </div>
+      </div>
       <div class="modal-footer">
-        <span style="font-size:12px; color:var(--qb-text-muted);">Stored locally in your browser (zero server upload).</span>
-        <button type="button" class="btn btn-qb" onclick="document.getElementById('rulesModalBackdrop').classList.remove('open')">Done</button>
+        <button type="button" class="btn btn-primary" id="btnApplySplit">Apply Balanced Split</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: ADD MANUAL AUDIT LINE -->
+  <div class="modal-backdrop" id="addLineModalBackdrop">
+    <div class="modal-box" style="max-width:520px;">
+      <div class="modal-header">
+        <h3>Add Manual P&amp;L / Adjustment Line</h3>
+        <button type="button" class="btn btn-sm" id="btnCloseAddLineModal">&times; Close</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+        <label style="font-weight:600;">
+          Source Column Category:
+          <select id="addLineSection" style="width:100%; margin-top:4px;">
+            <option value="Income">Income</option>
+            <option value="COGS">COGS</option>
+            <option value="OPEX" selected>OPEX</option>
+            <option value="Labour">Labour</option>
+            <option value="Debit Orders">Debit Orders</option>
+            <option value="NonOPEX">NonOPEX</option>
+          </select>
+        </label>
+        <label style="font-weight:600;">
+          Vendor / Transaction Description:
+          <input type="text" id="addLineVendor" placeholder="e.g. Manual Stock Adjustment or Accrual" style="width:100%; margin-top:4px;" />
+        </label>
+        <label style="font-weight:600;">
+          Amount (ZAR):
+          <input type="text" inputmode="decimal" id="addLineAmount" value="0.00" style="width:100%; margin-top:4px;" onfocus="this.select()" />
+        </label>
+        <label style="font-weight:600;">
+          2026 GL Account:
+          <select id="addLineCode" style="width:100%; margin-top:4px;"></select>
+        </label>
+        <label style="font-weight:600;">
+          Audit Note (Optional):
+          <input type="text" id="addLineNote" placeholder="Reason for manual adjustment" style="width:100%; margin-top:4px;" />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="btnConfirmAddLine">Add Line to Report</button>
       </div>
     </div>
   </div>
 
   <div id="toast"></div>
 
-    <script src="coa-rules.js"></script>
+  <!-- MODULAR SCRIPTS IN EXECUTION ORDER -->
+  <script src="coa-rules.js"></script>
   <script src="storage-parser.js"></script>
   <script src="ui-tabs.js"></script>
   <script src="mom-view.js"></script>
