@@ -237,3 +237,16 @@ function classifyVendorDefault(vendor, origSection) {
     note: "Unmapped vendor — confirm suggested GL account or reassign"
   };
 }
+
+// Built-in Sample Management Report CSV (used on fresh boot & Load Sample CSV)
+const SAMPLE_CSV_DATA = [
+  "Income,,COGS,,OPEX,,NonOPEX,,Labour,,Debit Orders,",
+  "Food & Beverage POS Sales,1485200.00,Bidfood Cape Town,342150.00,Spur Franchise Royalties,81686.00,SARS VAT201 Payment,64200.00,Management Salaries,54000.00,Base Store Rental,103964.00",
+  "Mr D / Uber Eats Payouts,118450.00,Coca-Cola Peninsula,68420.00,Spur National Marketing,65348.80,Shareholder Loan Repayment,25000.00,Kitchen / BOH Wages,198450.00,Santam Commercial Insurance,6450.00",
+  "Sundry Rebates Received,12500.00,Fresh Produce Market,41280.00,EasiShoppe LP Gas,23840.00,Overdraft Interest Paid,1850.00,FOH & Waitron Wages,42100.00,Pilot POS Hardware Lease,4890.00",
+  ",,Clover & Ciro Coffee,52190.00,Eskom / Prepaid Electricity,78920.00,,PAYE / UIF EMP201,18420.00,,",
+  ",,Detpak Takeaway Packaging,19450.00,Steiner Hygiene & Chemicals,8420.00,,Alligator Uniforms,3850.00,,",
+  ",,,,Rentokil Pest Control,3150.00,,Staff Late-Shift Uber,4920.00,,",
+  ",,,,Spurfound Donations FTF,485.00,,,,",
+  "Total,1616150.00,Total,523490.00,Total,261849.80,Total,91050.00,Total,321740.00,Total,115304.00"
+].join("\n");
