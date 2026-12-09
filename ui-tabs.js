@@ -1,5 +1,5 @@
 // ============================================================================
-// 6. UI RENDERING (DASHBOARD, KPI CARDS, P&L, VENDOR AUDIT, COMPARISON & COA)
+// 5. QUICKBOOKS UI RENDERING (KPIS, P&L DRILL-DOWN, VENDOR AUDIT, COA & MODALS)
 // ============================================================================
 window.switchToTab = function(tabId) {
   document.querySelectorAll(".tab-btn").forEach(b => {
@@ -10,11 +10,11 @@ window.switchToTab = function(tabId) {
   });
 };
 
-window.jumpToFlaggedAudit = function() {
-  switchToTab("tabAudit");
+window.jumpToReviewAudit = function() {
+  switchToTab("tab-audit");
   const statusFilter = document.getElementById("auditStatusFilter");
   if (statusFilter) {
-    statusFilter.value = "FLAGGED";
+    statusFilter.value = "NEEDS_REVIEW";
     renderAuditTab(computeFinancials());
   }
 };
@@ -23,24 +23,27 @@ function renderAll() {
   const fin = computeFinancials();
   if (!fin) return;
 
-  const shortPeriod = (typeof formatYmShort === "function" && activeReport.period)
-    ? formatYmShort(activeReport.period)
-    : (activeReport.period || "Active");
+  // Header metadata & period sync
+  const metaEl = document.getElementById("activeReportMeta");
+  if (metaEl) {
+    const periodText = activeReport.period ? `Period: ${activeReport.period}` : "Working Draft";
+    const statusText = Math.abs(fin.reconDiff) < 0.01
+      ? "Cashbook Reconciled (R 0.00 Diff)"
+      : `Cashbook Variance: ${fmtZar(fin.reconDiff)}`;
+    metaEl.textContent = `${activeReport.name} • ${periodText} • ${statusText}`;
+  }
 
-  const navLabel = document.getElementById("navActiveLabel");
-  if (navLabel) navLabel.textContent = shortPeriod;
-
-  document.getElementById("activeReportName").textContent = `Active Report: ${activeReport.name}`;
   const periodInput = document.getElementById("reportPeriodInput");
   if (periodInput && activeReport.period) {
     periodInput.value = activeReport.period;
   }
 
-  // Sync Pilot POS Override Controls on Dashboard
+  // Sync Pilot POS & 7% Base Rent Bar
   const chkPilot = document.getElementById("chkPilotMode");
   const inpPilotRev = document.getElementById("pilotTurnoverInput");
   const inpPilotCogs = document.getElementById("pilotCogsInput");
-  const pilotGroup = document.getElementById("pilotInputsGroup");
+  const rentPreviewEl = document.getElementById("pilotRentPreview");
+
   if (chkPilot) chkPilot.checked = Boolean(activeReport.pilotMode);
   if (inpPilotRev && document.activeElement !== inpPilotRev) {
     inpPilotRev.value = Number(activeReport.pilotTurnoverExVat || 0).toFixed(2);
@@ -48,175 +51,125 @@ function renderAll() {
   if (inpPilotCogs && document.activeElement !== inpPilotCogs) {
     inpPilotCogs.value = Number(activeReport.pilotCogsExVat || 0).toFixed(2);
   }
-  if (pilotGroup) {
-    pilotGroup.style.opacity = activeReport.pilotMode ? "1" : "0.65";
+  if (rentPreviewEl) {
+    const calcRent = Number(activeReport.pilotTurnoverExVat || 0) * 0.07;
+    rentPreviewEl.textContent = activeReport.pilotMode
+      ? `Pilot Active • Base Rent (8010 @ 7%): ${fmtZar(calcRent)}`
+      : `Base Rent (8010) auto-calculates at 7.0% (${fmtZar(calcRent)}) when Pilot Mode is ON`;
   }
 
-  // Inline Tab-Bar Pills + Dashboard Pills
-  const reconEl = document.getElementById("reconPill");
-  const dashReconEl = document.getElementById("dashReconPill");
-  if (Math.abs(fin.reconDiff) < 0.01 && fin.editedCount === 0) {
-    reconEl.className = "pill pill-green";
-    reconEl.textContent = fin.pilotActive ? "PILOT + CASH RECONCILED" : "RECONCILED";
-    if (dashReconEl) {
-      dashReconEl.className = "pill pill-green";
-      dashReconEl.textContent = fin.pilotActive
-        ? "PILOT POS ACTIVE • CSV CASH RECONCILED"
-        : "RECONCILED • R 0.00 DIFF";
-    }
-  } else if (fin.editedCount > 0) {
-    reconEl.className = "pill pill-gold";
-    reconEl.textContent = `${fin.editedCount} EDITED`;
-    if (dashReconEl) {
-      dashReconEl.className = "pill pill-gold";
-      dashReconEl.textContent = `${fin.editedCount} EDITED • CSV DIFF ${fmtZar(fin.reconDiff)}`;
-    }
-  } else {
-    reconEl.className = "pill pill-red";
-    reconEl.textContent = `DIFF ${fmtZar(fin.reconDiff)}`;
-    if (dashReconEl) {
-      dashReconEl.className = "pill pill-red";
-      dashReconEl.textContent = `VARIANCE • ${fmtZar(fin.reconDiff)}`;
-    }
+  // Update Tab 2 Needs Review Badge
+  const reviewCount = activeReport.items.filter(i =>
+    !i.confirmedReview &&
+    !(typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, i)) &&
+    /Needs Review|Audit Flag/i.test(i._status || "")
+  ).length;
+  const reviewBadge = document.getElementById("auditReviewCountBadge");
+  if (reviewBadge) {
+    reviewBadge.textContent = reviewCount;
+    reviewBadge.className = reviewCount === 0 ? "badge badge-green" : "badge badge-amber";
   }
 
-  const flagEl = document.getElementById("flagPill");
-  const dashFlagEl = document.getElementById("dashFlagPill");
-  if (fin.flaggedCount === 0) {
-    flagEl.className = "pill pill-green";
-    flagEl.textContent = "0 FLAGS";
-    if (dashFlagEl) {
-      dashFlagEl.className = "pill pill-green";
-      dashFlagEl.textContent = "0 AUDIT FLAGS";
-    }
-  } else {
-    flagEl.className = "pill pill-amber";
-    flagEl.textContent = `${fin.flaggedCount} FLAG${fin.flaggedCount === 1 ? "" : "S"}`;
-    if (dashFlagEl) {
-      dashFlagEl.className = "pill pill-amber";
-      dashFlagEl.textContent = `${fin.flaggedCount} AUDIT FLAGS / REVIEW ITEMS`;
-    }
-  }
-
-  // 6 KPI Cards on Dashboard
-  document.getElementById("kpiTurnover").textContent = fmtZar(fin.netTurnover);
-  document.getElementById("kpiTurnoverPct").textContent = fin.pilotActive
-    ? "Pilot POS Turnover (Excl. VAT)"
-    : (fin.vatMode === "EXCL" ? "Excl. 15% VAT Basis" : "100.0% Cashbook Inflows");
-
-  document.getElementById("kpiGP").textContent = fmtZar(fin.grossProfit);
-  document.getElementById("kpiGPPct").textContent = `${fmtPct(fin.grossProfit, fin.netTurnover)} GP (${fin.pilotActive ? "Pilot COGS" : "COGS"} ${fmtPct(fin.totalCogs, fin.netTurnover)})`;
-
-  document.getElementById("kpiPrime").textContent = fmtZar(fin.primeCost);
-  document.getElementById("kpiPrimePct").textContent = `${fmtPct(fin.primeCost, fin.netTurnover)} of Turnover`;
-
-  document.getElementById("kpiCtrl").textContent = fmtZar(fin.controllableProfit);
-  document.getElementById("kpiCtrlPct").textContent = `${fmtPct(fin.controllableProfit, fin.netTurnover)} after OpEx`;
-
-  document.getElementById("kpiEbitda").textContent = fmtZar(fin.ebitda);
-  document.getElementById("kpiEbitdaPct").textContent = `${fmtPct(fin.ebitda, fin.netTurnover)} Operating Cash Flow`;
-
-  document.getElementById("kpiNpbt").textContent = fmtZar(fin.netProfitBeforeTax);
-  document.getElementById("kpiNpbtPct").textContent = `${fmtPct(fin.netProfitBeforeTax, fin.netTurnover)} (${fin.pilotActive ? "Expenses Incl. VAT" : "VAT & Excl. Removed"})`;
-
-  document.getElementById("auditCountTab").textContent = activeReport.items.length;
-
-  renderDashboardSummaries(fin);
+  renderKpiCards(fin, reviewCount);
   renderPnlTab(fin);
   renderAuditTab(fin);
-  renderCompareTab(fin);
   if (typeof renderMomTab === "function") renderMomTab();
   renderCoaTab(fin);
 }
 
-function renderDashboardSummaries(fin) {
-  const healthEl = document.getElementById("dashHealthSummary");
-  const auditEl = document.getElementById("dashAuditSummary");
-  if (!healthEl || !auditEl) return;
+function renderKpiCards(fin, reviewCount) {
+  const grid = document.getElementById("kpiGrid");
+  if (!grid) return;
 
-  const pilotNoteRow = fin.pilotActive
-    ? `<div class="dash-kv-row" style="border-color:rgba(250,204,21,0.45);background:rgba(250,204,21,0.06);">
-        <span>Pilot POS Override Active (Excl. VAT)</span>
-        <strong style="color:var(--accent-gold);">Rev ${fmtZar(fin.pilotTurnover)} &bull; COGS ${fmtZar(fin.pilotCogs)}</strong>
-      </div>`
-    : "";
+  const npbtColor = fin.netProfitBeforeTax >= 0 ? "var(--qb-green-hover)" : "var(--qb-red)";
+  const gpPct = fmtPct(fin.grossProfit, fin.netTurnover);
+  const primePct = fmtPct(fin.primeCost, fin.netTurnover);
+  const ebitdaPct = fmtPct(fin.ebitda, fin.netTurnover);
+  const npbtPct = fmtPct(fin.netProfitBeforeTax, fin.netTurnover);
 
-  const nonPnlTotal = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj;
-  healthEl.innerHTML = `
-    ${pilotNoteRow}
-    <div class="dash-kv-row">
-      <span>Total Cost of Sales (5000–5999)</span>
-      <strong>${fmtZar(fin.totalCogs)} <span style="color:var(--text-secondary);font-weight:400;">(${fmtPct(fin.totalCogs, fin.netTurnover)})</span></strong>
+  grid.innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-title">Net Turnover (4000–4999)</div>
+      <div class="kpi-value">${fmtZar(fin.netTurnover)}</div>
+      <div class="kpi-sub">${fin.pilotActive ? "Pilot POS Turnover (Excl. VAT)" : (fin.vatMode === "EXCL" ? "15% VAT Stripped" : "Cashbook Inflows")}</div>
     </div>
-    <div class="dash-kv-row">
-      <span>Total Labour &amp; People Costs (6000–6999)</span>
-      <strong>${fmtZar(fin.totalLabour)} <span style="color:var(--text-secondary);font-weight:400;">(${fmtPct(fin.totalLabour, fin.netTurnover)})</span></strong>
+    <div class="kpi-card blue">
+      <div class="kpi-title">Gross Profit (GP)</div>
+      <div class="kpi-value">${fmtZar(fin.grossProfit)}</div>
+      <div class="kpi-sub">${gpPct} Margin &bull; COGS ${fmtPct(fin.totalCogs, fin.netTurnover)}</div>
     </div>
-    <div class="dash-kv-row">
-      <span>Controllable OpEx (7000–7999)</span>
-      <strong>${fmtZar(fin.totalOpex)} <span style="color:var(--text-secondary);font-weight:400;">(${fmtPct(fin.totalOpex, fin.netTurnover)})</span></strong>
+    <div class="kpi-card amber">
+      <div class="kpi-title">Prime Cost (COGS + Labour)</div>
+      <div class="kpi-value">${fmtZar(fin.primeCost)}</div>
+      <div class="kpi-sub">${primePct} of Turnover &bull; Labour ${fmtPct(fin.totalLabour, fin.netTurnover)}</div>
     </div>
-    <div class="dash-kv-row">
-      <span>Occupancy &amp; Fixed Overheads (8000–8499)</span>
-      <strong>${fmtZar(fin.totalOccupancy)} <span style="color:var(--text-secondary);font-weight:400;">(${fmtPct(fin.totalOccupancy, fin.netTurnover)})</span></strong>
+    <div class="kpi-card blue">
+      <div class="kpi-title">EBITDA</div>
+      <div class="kpi-value">${fmtZar(fin.ebitda)}</div>
+      <div class="kpi-sub">${ebitdaPct} Operating Cash Flow</div>
     </div>
-    <div class="dash-kv-row">
-      <span>${fin.pilotActive ? "Suppressed CSV Income/COGS &amp; Non-P&L" : "Balance Sheet VAT &amp; Excluded Items"}</span>
-      <strong style="color:#f87171;">${fmtZar(nonPnlTotal)}</strong>
+    <div class="kpi-card ${fin.netProfitBeforeTax >= 0 ? "" : "red"}">
+      <div class="kpi-title">Net Profit Before Tax</div>
+      <div class="kpi-value" style="color:${npbtColor};">${fmtZar(fin.netProfitBeforeTax)}</div>
+      <div class="kpi-sub">${npbtPct} of Turnover</div>
     </div>
-    <div class="dash-kv-row" style="border-color:var(--accent-gold);background:rgba(250,204,21,0.08);">
-      <span style="color:var(--accent-gold);font-weight:700;">Reconciled Cashbook Net Surplus</span>
-      <strong style="color:var(--accent-gold);">${fmtZar(fin.netCashSurplus)}</strong>
-    </div>
-  `;
-
-  const snapList = Object.values(savedSnapshots).sort((a, b) => (a.period || "").localeCompare(b.period || ""));
-  const snapBadges = snapList.length > 0
-    ? snapList.map(s => `<span class="v-chip">${escapeHtml(s.period || "N/A")}: <strong>${escapeHtml(s.name)}</strong></span>`).join(" ")
-    : `<span style="color:var(--text-secondary);font-size:11.5px;">No monthly snapshots saved yet — click <strong>Save</strong> in the top bar after reviewing.</span>`;
-
-  const flaggedItems = activeReport.items.filter(i => i._status && (i._status.includes("Audit Flag") || i._status.includes("Needs Review")));
-  const flagPreview = flaggedItems.length > 0
-    ? flaggedItems.slice(0, 3).map(i => `<div class="dash-kv-row" style="border-color:rgba(245,158,11,0.4);">
-        <span>${escapeHtml(i.vendor)} <span style="color:var(--text-secondary);">(${escapeHtml(i.code)})</span></span>
-        <strong style="color:var(--status-amber);">${fmtZar(i.amount)}</strong>
-      </div>`).join("")
-    : `<div class="dash-kv-row" style="border-color:rgba(16,185,129,0.4);">
-        <span style="color:#34d399;">All active expense lines cleanly mapped</span>
-        <strong style="color:#34d399;">0 Flags</strong>
-      </div>`;
-
-  auditEl.innerHTML = `
-    <div class="dash-kv-row">
-      <span>Total Management Report Lines</span>
-      <strong>${activeReport.items.length} lines${fin.pilotActive ? " (Income/COGS auto-replaced)" : ""}</strong>
-    </div>
-    <div class="dash-kv-row">
-      <span>Saved Browser Rules / Split Templates</span>
-      <strong>${Object.keys(customRules).length} rules &bull; ${Object.keys(splitTemplates).length} templates</strong>
-    </div>
-    ${flagPreview}
-    <div style="margin-top:4px;">
-      <div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;text-transform:uppercase;font-weight:700;">Saved Monthly Snapshots (${snapList.length})</div>
-      <div style="display:flex;flex-wrap:wrap;gap:5px;">${snapBadges}</div>
+    <div class="kpi-card ${reviewCount > 0 ? "amber" : ""}" style="cursor:pointer;" onclick="jumpToReviewAudit()" title="Click to open Vendor Mapping Audit">
+      <div class="kpi-title">Items Needing Review</div>
+      <div class="kpi-value" style="color:${reviewCount > 0 ? "var(--qb-amber)" : "var(--qb-green-hover)"};">${reviewCount}</div>
+      <div class="kpi-sub">${reviewCount === 0 ? "All transactions verified" : "Click to review & approve"}</div>
     </div>
   `;
 }
 
 function buildAccountOptionsHtml(selectedCode) {
-  const excludeAcc = ACCOUNT_MAP["EXCLUDE"];
-  const topExcludeOpt = excludeAcc
-    ? `<option value="EXCLUDE" ${selectedCode === "EXCLUDE" ? "selected" : ""}>EXCLUDE — Exclude from P&amp;L</option>`
-    : "";
-  const restOpts = COA.filter(r => r.code && r.code !== "EXCLUDE").map(r =>
-    `<option value="${r.code}" ${r.code === selectedCode ? "selected" : ""}>${r.code} — ${escapeHtml(r.name)}</option>`
-  ).join("");
-  return topExcludeOpt + restOpts;
+  const groups = [];
+  let currentGroup = null;
+
+  COA.forEach(row => {
+    if (row.type === "HEADER") {
+      const cleanLabel = String(row.label || "").replace(/^\d+\.\s*/, "").trim();
+      currentGroup = { label: cleanLabel, items: [] };
+      groups.push(currentGroup);
+    } else if (row.code) {
+      if (!currentGroup) {
+        currentGroup = { label: "General Ledger Accounts", items: [] };
+        groups.push(currentGroup);
+      }
+      currentGroup.items.push(row);
+    }
+  });
+
+  return groups.map(g => {
+    const opts = g.items.map(r => {
+      const sel = r.code === selectedCode ? "selected" : "";
+      const label = r.code === "EXCLUDE"
+        ? "EXCLUDE — Exclude from P&L"
+        : `${r.code} — ${escapeHtml(r.name)}`;
+      return `<option value="${escapeAttr(r.code)}" ${sel}>${label}</option>`;
+    }).join("");
+    return `<optgroup label="${escapeAttr(g.label)}">${opts}</optgroup>`;
+  }).join("");
+}
+
+function isPnlExcludedSection(row) {
+  if (!row) return false;
+  if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return true;
+  if (row.code === "EXCLUDE" || (row.code && row.code.startsWith("BS-"))) return true;
+  if (row.type === "HEADER" && /BALANCE SHEET|EXCLUDED ITEMS/i.test(row.label || "")) return true;
+  return false;
 }
 
 function renderPnlTab(fin) {
   const tbody = document.getElementById("pnlTableBody");
-  const hideZero = document.getElementById("chkHideZero").checked;
+  if (!tbody) return;
+
+  const subEl = document.getElementById("pnlSubtitle");
+  if (subEl) {
+    subEl.textContent = fin.pilotActive
+      ? `Pilot POS Mode Active (Excl. VAT Turnover & COGS + 7.0% Base Rent) • Zero-value (R 0.00) GL accounts automatically excluded`
+      : `2026 Spur USAR Income Statement (${fin.vatMode === "EXCL" ? "VAT Exclusive" : "VAT Inclusive"}) • Zero-value (R 0.00) GL accounts automatically excluded`;
+  }
+
   const subValues = {
     NET_TURNOVER: fin.netTurnover,
     TOTAL_COGS: fin.totalCogs,
@@ -228,67 +181,144 @@ function renderPnlTab(fin) {
     TOTAL_OCCUPANCY: fin.totalOccupancy,
     EBITDA: fin.ebitda,
     TOTAL_BELOW: fin.totalBelow,
-    NET_PROFIT: fin.netProfitBeforeTax,
-    NET_CASH: fin.netCashSurplus
+    NET_PROFIT: fin.netProfitBeforeTax
   };
 
   let html = "";
-  COA.forEach(row => {
-    if (row.type === "HEADER") {
-      html += `<tr class="sec-header"><td colspan="6">${row.label}</td></tr>`;
-    } else if (row.code) {
-      const amt = fin.accTotals[row.code] || 0;
-      const cnt = fin.accCounts[row.code] || 0;
-      if (hideZero && Math.abs(amt) < 0.005 && cnt === 0) return;
+  let pendingHeader = null;
 
-      const isExpanded = expandedAccounts.has(row.code);
-      const vendors = fin.accVendors[row.code] || [];
-      let vendorHtml = "";
-      if (isExpanded && vendors.length > 0) {
-        const sorted = [...vendors].sort((a, b) => b.amount - a.amount);
-        vendorHtml = `<div class="vendor-chips" onclick="event.stopPropagation()">` + sorted.map(v => {
-          const isPilotRow = v.id === "PILOT-REV" || v.id === "PILOT-COGS";
-          const actionCtrl = isPilotRow
-            ? `<span class="pill pill-gold" style="padding:1px 6px;font-size:10px;">Pilot POS Excl. VAT</span>`
-            : `<select class="v-chip-select" title="Move this transaction to another GL code"
-                onclick="event.stopPropagation()"
-                onchange="event.stopPropagation(); onChangeItemCode('${escapeAttr(v.id)}', this.value)">
-                ${buildAccountOptionsHtml(v.code)}
-              </select>`;
-          return `<div class="v-chip">
-            <span class="v-chip-label">${escapeHtml(v.vendor)}: <strong>${fmtZar(v.amount)}</strong></span>
-            ${actionCtrl}
-          </div>`;
-        }).join("") + `</div>`;
+  COA.forEach(row => {
+    if (isPnlExcludedSection(row)) return;
+
+    if (row.type === "HEADER") {
+      pendingHeader = row;
+      return;
+    }
+
+    if (row.code) {
+      const amt = fin.accTotals[row.code] || 0;
+      // Strictly exclude all R 0.00 GL accounts from the Income Statement
+      if (Math.abs(amt) < 0.005) return;
+
+      if (pendingHeader) {
+        html += `<tr class="sec-header"><td colspan="5">${escapeHtml(pendingHeader.label)}</td></tr>`;
+        pendingHeader = null;
       }
 
-      html += `<tr style="cursor:pointer;" onclick="toggleExpandAccount('${row.code}')">
-        <td class="center"><span class="code-badge">${row.code}</span></td>
+      const cnt = fin.accCounts[row.code] || 0;
+      const isExpanded = expandedAccounts.has(row.code);
+      const vendors = fin.accVendors[row.code] || [];
+
+      let drilldownHtml = "";
+      if (isExpanded && vendors.length > 0) {
+        const sorted = [...vendors].sort((a, b) => b.amount - a.amount);
+        drilldownHtml = `<div onclick="event.stopPropagation()" style="margin-top:8px; padding:8px 10px; background:#f8fafc; border:1px solid #d4d7dc; border-radius:6px; display:flex; flex-direction:column; gap:6px;">` +
+          sorted.map(v => {
+            const isPilotRow = v.id === "PILOT-REV" || v.id === "PILOT-COGS" || v.id === "PILOT-RENT";
+            const ctrl = isPilotRow
+              ? `<span class="badge badge-blue">Pilot POS Auto-Entry</span>`
+              : `<select style="max-width:260px; padding:3px 6px; font-size:12px;"
+                  onclick="event.stopPropagation()"
+                  onchange="event.stopPropagation(); onChangeItemCode('${escapeAttr(v.id)}', this.value)">
+                  ${buildAccountOptionsHtml(v.code)}
+                </select>`;
+            return `<div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; font-size:12px; border-bottom:1px solid #e5e7eb; padding-bottom:4px;">
+              <span>${escapeHtml(v.vendor)} &mdash; <strong>${fmtZar(v.amount)}</strong></span>
+              ${ctrl}
+            </div>`;
+          }).join("") +
+        `</div>`;
+      }
+
+      html += `<tr style="cursor:pointer;" onclick="toggleExpandAccount('${escapeAttr(row.code)}')" title="Click to inspect or reclassify transactions in ${escapeAttr(row.code)}">
         <td>
-          <div style="font-weight:600;">${escapeHtml(row.name)} ${cnt > 0 ? `<span style="color:var(--text-muted);font-size:11px;">(${isExpanded ? "▾" : "▸"})</span>` : ""}</div>
-          ${vendorHtml}
+          <div style="font-weight:600; color:var(--qb-text);">
+            ${escapeHtml(row.name)}
+            <span style="color:var(--qb-green-hover); font-size:11.5px; font-weight:700; margin-left:6px;">(${cnt} ${cnt === 1 ? "entry" : "entries"} ${isExpanded ? "▾" : "▸"})</span>
+          </div>
+          ${drilldownHtml}
         </td>
-        <td style="color:var(--text-secondary);font-size:12px;">${row.group}</td>
-        <td class="num">${fmtZar(amt)}</td>
-        <td class="num">${fmtPct(amt, fin.netTurnover)}</td>
-        <td class="center" style="font-family:var(--font-mono);color:var(--text-secondary);">${cnt}</td>
+        <td><span class="badge badge-gray">${escapeHtml(row.code)}</span></td>
+        <td style="color:var(--qb-text-secondary); font-size:12px;">${escapeHtml(row.group)}</td>
+        <td class="num" style="font-weight:600;">${fmtZar(amt)}</td>
+        <td class="num" style="color:var(--qb-text-secondary);">${fmtPct(amt, fin.netTurnover)}</td>
       </tr>`;
     } else {
+      // Clear any empty section header that had zero active GL lines
+      pendingHeader = null;
+
       const val = subValues[row.key] || 0;
-      const cls = row.type === "FINAL" || row.type === "CASH" ? "final-row" : (row.type === "KPI" ? "kpi-row" : "subtotal-row");
-      const lineSum = row.sec ? COA.filter(r => r.sec === row.sec && r.code).reduce((s, r) => s + (fin.accCounts[r.code] || 0), 0) : "";
+      const cls = row.type === "FINAL"
+        ? "final-row"
+        : (row.type === "KPI" ? "kpi-row" : "subtotal-row");
+
       html += `<tr class="${cls}">
-        <td class="center">&mdash;</td>
-        <td>${row.label}</td>
-        <td>${row.type === "CASH" ? "Cash Reconciliation" : "P&L Summary"}</td>
+        <td>${escapeHtml(row.label)}</td>
+        <td>&mdash;</td>
+        <td>${row.type === "KPI" ? "Key Performance Metric" : "Section Subtotal"}</td>
         <td class="num">${fmtZar(val)}</td>
         <td class="num">${fmtPct(val, fin.netTurnover)}</td>
-        <td class="center" style="font-family:var(--font-mono);">${lineSum}</td>
       </tr>`;
     }
   });
 
   tbody.innerHTML = html;
+  renderBridgeTable(fin);
+}
+
+function renderBridgeTable(fin) {
+  const bridgeBody = document.getElementById("bridgeTableBody");
+  if (!bridgeBody) return;
+
+  const pilotAdj = fin.pilotActive
+    ? (fin.pilotTurnover - fin.pilotCogs - (fin.pilotBaseRent || 0))
+    : 0;
+  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + pilotAdj;
+
+  const rows = [
+    {
+      label: "Net Profit Before Tax (2026 P&L)",
+      val: fin.netProfitBeforeTax,
+      driver: "Bottom-line operating profit from 2026 Income Statement above",
+      cls: "subtotal-row"
+    },
+    {
+      label: "Less: SARS VAT Control Payments / Refunds (BS-VAT)",
+      val: -fin.bsVat,
+      driver: "Balance Sheet VAT settlement removed from P&L expenses",
+      cls: ""
+    },
+    {
+      label: "Less: Capital Expenditure & Fit-Out (BS-CAP)",
+      val: -fin.bsCap,
+      driver: "Balance Sheet fixed asset additions removed from P&L",
+      cls: ""
+    },
+    {
+      label: fin.pilotActive
+        ? "Adjustment: Pilot POS Override & Non-P&L Excluded Lines"
+        : "Adjustment: Non-P&L & Contra Excluded Lines",
+      val: fin.excludedNetCashAdj - pilotAdj,
+      driver: fin.pilotActive
+        ? "Reconciles Pilot POS Excl. VAT Turnover/COGS/7% Rent back to cashbook entries"
+        : "Inter-account transfers, contra entries & excluded items",
+      cls: ""
+    },
+    {
+      label: "Reconciled Cashbook Net Surplus",
+      val: fin.netCashSurplus,
+      driver: `Matches source report cash inflows (${fmtZar(fin.rawInflows)}) minus outflows (${fmtZar(fin.rawOutflows)})`,
+      cls: "final-row"
+    }
+  ];
+
+  bridgeBody.innerHTML = rows.map(r => `
+    <tr class="${r.cls}">
+      <td>${escapeHtml(r.label)}</td>
+      <td class="num">${fmtZar(r.val)}</td>
+      <td style="font-size:12px; color:var(--qb-text-secondary);">${escapeHtml(r.driver)}</td>
+    </tr>
+  `).join("");
 }
 
 window.toggleExpandAccount = function(code) {
@@ -299,76 +329,90 @@ window.toggleExpandAccount = function(code) {
 
 function renderAuditTab(fin) {
   const tbody = document.getElementById("auditTableBody");
-  const q = document.getElementById("auditSearch").value.trim().toLowerCase();
-  const secFilter = document.getElementById("auditSectionFilter").value;
-  const statusFilter = document.getElementById("auditStatusFilter").value;
+  if (!tbody) return;
+
+  const q = (document.getElementById("auditSearch")?.value || "").trim().toLowerCase();
+  const secFilter = document.getElementById("auditSectionFilter")?.value || "ALL";
+  const statusFilter = document.getElementById("auditStatusFilter")?.value || "ALL";
 
   const filtered = activeReport.items.filter(item => {
+    const suppressed = typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
+    const isNeedsReview = !item.confirmedReview && !suppressed && /Needs Review|Audit Flag/i.test(item._status || "");
+    const isExcluded = suppressed || item.code === "EXCLUDE" || (item.code && item.code.startsWith("BS-")) || /Excluded/i.test(item._status || "");
+
     if (secFilter !== "ALL" && item.origSection !== secFilter) return false;
-    if (statusFilter === "EDITED" && !isItemAmountEdited(item)) return false;
-    if (statusFilter === "FLAGGED" && !(item._status.includes("Audit Flag") || item._status.includes("Needs Review"))) return false;
-    if (statusFilter === "RECLASSIFIED" && !item._status.includes("Reclassified")) return false;
-    if (statusFilter === "EXCLUDED" && !(item._status.includes("Excluded") || item.code === "EXCLUDE")) return false;
+    if (statusFilter === "NEEDS_REVIEW" && !isNeedsReview) return false;
+    if (statusFilter === "RECLASSIFIED" && !/Reclassified/i.test(item._status || "")) return false;
+    if (statusFilter === "RETAINED" && !/Retained|Confirmed|Manual Override|Batch Rule/i.test(item._status || "")) return false;
+    if (statusFilter === "EXCLUDED" && !isExcluded) return false;
+    if (statusFilter === "SPLIT" && !item.isSplitChild) return false;
+
     if (q) {
       const accName = ACCOUNT_MAP[item.code] ? ACCOUNT_MAP[item.code].name.toLowerCase() : "";
-      const hay = `${item.id} ${item.vendor} ${item.code} ${accName} ${item.note}`.toLowerCase();
+      const hay = `${item.id} ${item.vendor} ${item.code} ${accName} ${item.note} ${item.amount}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
   const filteredSum = filtered.reduce((s, x) => s + x.amount, 0);
-  const editedTag = fin.editedCount > 0 ? ` | ${fin.editedCount} Edited` : "";
-  const pilotTag = fin.pilotActive ? ` | Pilot POS Mode ON (CSV Income/COGS Excluded)` : "";
-  document.getElementById("auditSummaryStrip").textContent =
-    `Showing ${filtered.length} of ${activeReport.items.length} lines${editedTag}${pilotTag} | Filtered Sum: ${fmtZar(filteredSum)}`;
+  const stripEl = document.getElementById("auditSummaryStrip");
+  if (stripEl) {
+    stripEl.textContent = `Showing ${filtered.length} of ${activeReport.items.length} lines • Filtered Total: ${fmtZar(filteredSum)}`;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px; color:var(--qb-text-muted);">No transactions match your current filter.</td></tr>`;
+    return;
+  }
 
   let html = "";
   filtered.forEach(item => {
     const edited = isItemAmountEdited(item);
     const matchingTpl = findTemplateForVendor(item.vendor);
-    const isPilotSuppressed = item._status === "Excluded – Replaced by Pilot POS";
+    const isPilotSuppressed = typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
+    const isNeedsReview = !item.confirmedReview && !isPilotSuppressed && /Needs Review|Audit Flag/i.test(item._status || "");
 
-    let rowCls = "";
-    let pillCls = "pill-green";
-    if (item._status.includes("Variance")) { rowCls = "row-flag-red"; pillCls = "pill-red"; }
-    else if (isPilotSuppressed || item.code === "EXCLUDE") { rowCls = "row-excluded"; pillCls = "pill-slate"; }
-    else if (item._status.includes("Excluded")) { rowCls = "row-flag-amber"; pillCls = "pill-red"; }
-    else if (item._status.includes("Audit Flag") || item._status.includes("Needs Review")) { rowCls = "row-flag-amber"; pillCls = "pill-amber"; }
-    else if (item._status.includes("Reclassified") || edited) { rowCls = "row-reclass"; pillCls = "pill-gold"; }
+    let badgeCls = "badge-green";
+    if (/Variance/i.test(item._status || "")) badgeCls = "badge-red";
+    else if (isPilotSuppressed || item.code === "EXCLUDE" || (item.code && item.code.startsWith("BS-"))) badgeCls = "badge-gray";
+    else if (isNeedsReview) badgeCls = "badge-amber";
+    else if (/Reclassified|Manual|Batch/i.test(item._status || "") || edited) badgeCls = "badge-blue";
 
     const revertHtml = edited
-      ? `<div class="amt-orig-row">
-           <span>Orig: ${fmtZar(item.originalAmount)}</span>
-           <button type="button" class="btn-revert-amt" title="Revert to original CSV amount" onclick="resetItemAmount('${escapeAttr(item.id)}')">&#8634;</button>
+      ? `<div style="font-size:11px; color:var(--qb-amber); margin-top:2px;">
+           Orig: ${fmtZar(item.originalAmount)}
+           <button type="button" class="btn btn-sm" style="padding:1px 5px; font-size:10px; margin-left:4px;" title="Revert to original amount" onclick="resetItemAmount('${escapeAttr(item.id)}')">&#8634;</button>
          </div>`
       : "";
 
-    const splitBtnCls = matchingTpl ? "btn-xs-gold" : "btn-xs";
-    const splitBtnLabel = matchingTpl ? "Split ★" : "Split";
-    const splitBtnTitle = isPilotSuppressed
-      ? "Auto-excluded while Pilot POS Mode is active"
-      : (matchingTpl
-        ? `Saved Split Template "${matchingTpl.name}" available — click to apply or edit`
-        : "Split this line into multiple GL codes (e.g. Rent, Water, Electricity)");
-
     const displayNote = isPilotSuppressed
-      ? `Replaced by Pilot POS ${item.origSection === "Income" ? "Turnover (Excl. VAT)" : "Cost of Sales (Excl. VAT)"} — ${item.note}`
+      ? `Replaced by Pilot POS (Select a different GL code here to override)`
       : item.note;
 
-    html += `<tr class="${rowCls}">
-      <td class="center" style="font-family:var(--font-mono);color:var(--text-secondary);">${escapeHtml(item.id)}</td>
-      <td class="center"><span class="code-badge" style="color:var(--text-primary);">${escapeHtml(item.origSection)}</span></td>
-      <td class="center" style="font-family:var(--font-mono);color:var(--text-muted);">${escapeHtml(String(item.csvRow))}</td>
-      <td style="font-weight:600;">${escapeHtml(item.vendor)}</td>
+    const effectiveSelectCode = isPilotSuppressed ? "EXCLUDE" : item.code;
+
+    const approveBtnHtml = isNeedsReview
+      ? `<button type="button" class="btn-approve-review" title="Confirm suggested GL account & remove from Needs Review"
+           onclick="confirmReviewItemWithSuggestedGl(activeReport.items.find(x => x.id === '${escapeAttr(item.id)}'), this.parentElement.querySelector('select'))"
+           style="flex:0 0 auto; width:28px; height:28px; border-radius:6px; border:1.5px solid #16a34a; background:#dcfce7; color:#15803d; font-weight:800; font-size:15px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;">&#10003;</button>`
+      : "";
+
+    html += `<tr data-item-id="${escapeAttr(item.id)}" style="${isPilotSuppressed ? "opacity:0.82; background:#f9fafb;" : ""}">
+      <td style="font-family:monospace; font-size:12px; color:var(--qb-text-secondary);">${escapeHtml(item.id)}</td>
+      <td><span class="badge badge-gray">${escapeHtml(item.origSection)}</span></td>
+      <td style="font-family:monospace; font-size:12px; color:var(--qb-text-muted);">${escapeHtml(String(item.csvRow))}</td>
+      <td>
+        <div style="font-weight:600; color:var(--qb-text);">${escapeHtml(item.vendor)}</div>
+        <div style="font-size:11.5px; color:var(--qb-text-muted); margin-top:2px;">${escapeHtml(displayNote)}</div>
+      </td>
       <td class="num">
         <input
           type="text"
           inputmode="decimal"
-          class="amt-input ${edited ? "modified" : ""}"
-          data-item-id="${escapeHtml(item.id)}"
+          class="audit-amt-input"
+          data-item-id="${escapeAttr(item.id)}"
           value="${item.amount.toFixed(2)}"
-          aria-label="Amount for ${escapeHtml(item.vendor)}"
           onfocus="this.select()"
           onchange="onChangeItemAmount('${escapeAttr(item.id)}', this.value, false)"
           onkeydown="onAmountKeyDown(event, '${escapeAttr(item.id)}')"
@@ -376,15 +420,17 @@ function renderAuditTab(fin) {
         ${revertHtml}
       </td>
       <td>
-        <select class="gl-select" ${isPilotSuppressed ? 'disabled title="Auto-excluded while Pilot POS Mode is active"' : ""} onchange="onChangeItemCode('${escapeAttr(item.id)}', this.value)">
-          ${buildAccountOptionsHtml(isPilotSuppressed ? "EXCLUDE" : item.code)}
-        </select>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <select style="flex:1; min-width:0; max-width:265px;" onchange="onChangeItemCode('${escapeAttr(item.id)}', this.value)">
+            ${buildAccountOptionsHtml(effectiveSelectCode)}
+          </select>
+          ${approveBtnHtml}
+        </div>
       </td>
-      <td><span class="pill ${pillCls}">${escapeHtml(item._status)}</span></td>
-      <td style="font-size:11.5px;color:var(--text-secondary);">${escapeHtml(displayNote)}</td>
-      <td class="center" style="white-space:nowrap;">
-        <button type="button" class="${splitBtnCls}" ${isPilotSuppressed ? "disabled" : ""} title="${escapeAttr(splitBtnTitle)}" onclick="openSplitModal('${escapeAttr(item.id)}')">${splitBtnLabel}</button>
-        <button type="button" class="btn-xs" style="color:#f87171;border-color:rgba(239,68,68,0.35);margin-left:3px;" title="Delete this audit line" onclick="deleteAuditLine('${escapeAttr(item.id)}')">Del</button>
+      <td><span class="badge ${badgeCls}">${escapeHtml(item._status || "Mapped")}</span></td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn btn-sm" style="${matchingTpl ? "border-color:var(--qb-amber); color:#92400e; background:var(--qb-amber-soft);" : ""}" onclick="openSplitModal('${escapeAttr(item.id)}')">${matchingTpl ? "Split ★" : "Split"}</button>
+        <button type="button" class="btn btn-danger-outline btn-sm" style="margin-left:4px;" onclick="deleteAuditLine('${escapeAttr(item.id)}')">Del</button>
       </td>
     </tr>`;
   });
@@ -441,7 +487,7 @@ window.onChangeItemAmount = function(itemId, rawValue, advanceNext) {
   }
 
   if (advanceNext) {
-    const inputs = Array.from(document.querySelectorAll("#auditTableBody .amt-input"));
+    const inputs = Array.from(document.querySelectorAll("#auditTableBody .audit-amt-input"));
     const idx = inputs.findIndex(inp => inp.dataset.itemId === itemId);
     if (idx >= 0 && idx + 1 < inputs.length) {
       inputs[idx + 1].focus();
@@ -477,6 +523,9 @@ window.onChangeItemCode = function(itemId, newCode) {
   if (!item) return;
   item.code = newCode;
   item.autoMatched = true;
+  item.manualOverride = true;
+  item.confirmedReview = true;
+
   const acc = ACCOUNT_MAP[newCode];
   const baseNote = newCode === "EXCLUDE"
     ? "Manually excluded from P&L & saved to browser storage"
@@ -486,12 +535,20 @@ window.onChangeItemCode = function(itemId, newCode) {
     : baseNote;
 
   if (!item.isVarianceRow && !item.isSplitChild && !item.isManualLine) {
-    customRules[normKey(item.vendor)] = { code: newCode, note: baseNote };
+    customRules[normKey(item.vendor)] = {
+      vendor: item.vendor,
+      code: newCode,
+      confirmed: true,
+      note: baseNote
+    };
     persistRules();
   }
   autoSaveActiveState();
   renderAll();
-  showToast(`Moved "${item.vendor}" → ${newCode} (${acc ? acc.name : newCode})`);
+  if (typeof showQbVendorBatchPrompt === "function") {
+    showQbVendorBatchPrompt(item, newCode);
+  }
+  showToast(`Mapped "${item.vendor}" → ${newCode} (${acc ? acc.name : newCode})`);
 };
 
 window.deleteAuditLine = function(itemId) {
@@ -506,10 +563,11 @@ window.deleteAuditLine = function(itemId) {
 };
 
 // ============================================================================
-// 6B. SPLIT LINE, RECURRING SPLIT TEMPLATES & ADD NEW LINE MODALS
+// 5B. SPLIT LINE, RECURRING SPLIT TEMPLATES & ADD MANUAL LINE MODALS
 // ============================================================================
 function renderSplitTemplatesDropdown(selectedTplId) {
   const sel = document.getElementById("splitTemplateSelect");
+  if (!sel) return;
   const all = Object.values(splitTemplates).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   if (all.length === 0) {
     sel.innerHTML = `<option value="">-- No saved split templates yet --</option>`;
@@ -517,9 +575,8 @@ function renderSplitTemplatesDropdown(selectedTplId) {
   }
   sel.innerHTML = `<option value="">-- Select a saved split template (${all.length}) --</option>` + all.map(tpl => {
     const modeTag = tpl.mode === "PCT" ? "% Ratio" : "Fixed ZAR";
-    const bindTag = tpl.vendorKey ? ` • Bound: ${tpl.vendorKey}` : "";
     const selected = tpl.id === selectedTplId ? "selected" : "";
-    return `<option value="${escapeAttr(tpl.id)}" ${selected}>${escapeHtml(tpl.name)} (${tpl.rows.length} lines, ${modeTag}${escapeHtml(bindTag)})</option>`;
+    return `<option value="${escapeAttr(tpl.id)}" ${selected}>${escapeHtml(tpl.name)} (${tpl.rows.length} lines, ${modeTag})</option>`;
   }).join("");
 }
 
@@ -529,7 +586,8 @@ function applyTemplateToDraft(tplId) {
   if (!parent || !tpl) return;
 
   splitDraftRows = computeRowsFromTemplate(tpl, parent.vendor, parent.amount);
-  document.getElementById("splitTemplateLoadedHint").textContent = `Loaded: ${tpl.name}`;
+  const hintEl = document.getElementById("splitTemplateLoadedHint");
+  if (hintEl) hintEl.textContent = `Loaded template: ${tpl.name}`;
   renderSplitModal();
 }
 
@@ -541,26 +599,27 @@ window.openSplitModal = function(itemId) {
   const matchedTpl = findTemplateForVendor(parent.vendor);
   renderSplitTemplatesDropdown(matchedTpl ? matchedTpl.id : "");
 
-  document.getElementById("saveSplitTplName").value = matchedTpl ? matchedTpl.name : parent.vendor;
-  document.getElementById("saveSplitTplMode").value = matchedTpl ? matchedTpl.mode : "FIXED";
-  document.getElementById("bindVendorLabel").textContent = `"${parent.vendor}"`;
-  document.getElementById("chkBindTplVendor").checked = true;
-  document.getElementById("chkAutoApplyTplUpload").checked = matchedTpl ? Boolean(matchedTpl.autoApplyOnUpload) : true;
+  const subEl = document.getElementById("splitModalSubtitle");
+  if (subEl) subEl.textContent = `${parent.id} • ${parent.vendor} • Original Amount: ${fmtZar(parent.amount)}`;
 
+  const nameInput = document.getElementById("splitNewTemplateName");
+  if (nameInput) nameInput.value = matchedTpl ? matchedTpl.name : `${parent.vendor} Split`;
+
+  const hintEl = document.getElementById("splitTemplateLoadedHint");
   if (matchedTpl) {
     splitDraftRows = computeRowsFromTemplate(matchedTpl, parent.vendor, parent.amount);
-    document.getElementById("splitTemplateLoadedHint").textContent = `Auto-loaded template: ${matchedTpl.name}`;
+    if (hintEl) hintEl.textContent = `Auto-loaded saved template: ${matchedTpl.name}`;
   } else {
-    document.getElementById("splitTemplateLoadedHint").textContent = "";
+    if (hintEl) hintEl.textContent = "";
     const suggestedSecondCode = parent.code === "8010" ? "7230" : (parent.code === "7230" ? "7210" : "7210");
     splitDraftRows = [
       {
-        vendor: `${parent.vendor} — Base Rent`,
+        vendor: `${parent.vendor} — Part 1`,
         amount: parent.amount,
         code: parent.code === "EXCLUDE" ? "8010" : parent.code
       },
       {
-        vendor: `${parent.vendor} — Water & Electricity`,
+        vendor: `${parent.vendor} — Part 2`,
         amount: 0,
         code: suggestedSecondCode
       }
@@ -579,39 +638,34 @@ function renderSplitModal() {
   const remaining = Math.round((parent.amount - allocated) * 100) / 100;
   const isBalanced = Math.abs(remaining) < 0.005;
 
-  document.getElementById("splitSummaryBar").innerHTML = `
-    <div><span style="color:var(--text-secondary);">Parent (${escapeHtml(parent.id)}):</span> <strong>${escapeHtml(parent.vendor)}</strong></div>
-    <div><span style="color:var(--text-secondary);">Original:</span> <strong>${fmtZar(parent.amount)}</strong></div>
-    <div><span style="color:var(--text-secondary);">Allocated:</span> <strong style="color:var(--accent-gold);">${fmtZar(allocated)}</strong></div>
-    <div><span style="color:var(--text-secondary);">Remaining:</span> <strong style="color:${isBalanced ? "#34d399" : "#fbbf24"};">${fmtZar(remaining)}</strong></div>
-  `;
+  const checkEl = document.getElementById("splitTotalCheck");
+  if (checkEl) {
+    checkEl.innerHTML = isBalanced
+      ? `<span style="color:var(--qb-green-hover);">Balanced: ${fmtZar(allocated)} of ${fmtZar(parent.amount)} (R 0.00 remaining)</span>`
+      : `<span style="color:var(--qb-amber);">Allocated: ${fmtZar(allocated)} / ${fmtZar(parent.amount)} &bull; Remaining: ${fmtZar(remaining)}</span>`;
+  }
 
-  const warnEl = document.getElementById("splitWarningText");
-  warnEl.textContent = isBalanced
-    ? "Balanced to original line amount (R 0.00 reconciliation variance)."
-    : `Note: Split total differs from original line by ${fmtZar(remaining)}.`;
-  warnEl.style.color = isBalanced ? "#34d399" : "#fbbf24";
-
-  const tbody = document.getElementById("splitRowsTbody");
+  const tbody = document.getElementById("splitRowsBody");
+  if (!tbody) return;
   tbody.innerHTML = splitDraftRows.map((row, idx) => `
     <tr>
       <td>
         <input type="text" style="width:100%;" value="${escapeHtml(row.vendor)}"
           oninput="updateSplitDraftField(${idx}, 'vendor', this.value)" />
       </td>
-      <td class="num">
-        <input type="text" inputmode="decimal" class="amt-input" style="width:125px;" value="${Number(row.amount || 0).toFixed(2)}"
+      <td>
+        <input type="text" inputmode="decimal" class="audit-amt-input" style="width:125px;" value="${Number(row.amount || 0).toFixed(2)}"
           onfocus="this.select()"
           onchange="updateSplitDraftAmount(${idx}, this.value)" />
       </td>
       <td>
-        <select class="gl-select" style="min-width:230px;" onchange="updateSplitDraftField(${idx}, 'code', this.value)">
+        <select style="width:100%;" onchange="updateSplitDraftField(${idx}, 'code', this.value)">
           ${buildAccountOptionsHtml(row.code)}
         </select>
       </td>
-      <td class="center" style="white-space:nowrap;">
-        <button type="button" class="btn-xs" title="Assign remaining unallocated balance to this row" onclick="fillSplitRemainder(${idx})">Fill Rem.</button>
-        ${splitDraftRows.length > 2 ? `<button type="button" class="btn-xs" style="color:#f87171;margin-left:3px;" onclick="removeSplitSubRow(${idx})">✕</button>` : ""}
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn btn-sm" title="Assign remaining balance" onclick="fillSplitRemainder(${idx})">Fill</button>
+        ${splitDraftRows.length > 2 ? `<button type="button" class="btn btn-danger-outline btn-sm" style="margin-left:3px;" onclick="removeSplitSubRow(${idx})">&times;</button>` : ""}
       </td>
     </tr>
   `).join("");
@@ -647,7 +701,7 @@ function saveCurrentSplitAsTemplate() {
   const parent = activeReport.items.find(x => x.id === activeSplitParentId);
   if (!parent) return;
 
-  const tplName = document.getElementById("saveSplitTplName").value.trim();
+  const tplName = (document.getElementById("splitNewTemplateName")?.value || "").trim();
   if (!tplName) {
     alert("Please enter a Template Name before saving.");
     return;
@@ -659,11 +713,7 @@ function saveCurrentSplitAsTemplate() {
     return;
   }
 
-  const mode = document.getElementById("saveSplitTplMode").value;
-  const bindVendor = document.getElementById("chkBindTplVendor").checked;
-  const autoApply = bindVendor && document.getElementById("chkAutoApplyTplUpload").checked;
-  const vendorKey = bindVendor ? normKey(parent.vendor) : "";
-
+  const vendorKey = normKey(parent.vendor);
   const totalDraft = validRows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const parentPrefixRegex = new RegExp(`^${parent.vendor.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[—\\-]\\s*`, "i");
 
@@ -689,17 +739,18 @@ function saveCurrentSplitAsTemplate() {
     id: tplId,
     name: tplName,
     vendorKey,
-    autoApplyOnUpload: autoApply,
-    mode,
+    autoApplyOnUpload: true,
+    mode: "FIXED",
     createdAt: new Date().toISOString(),
     rows: tplRows
   };
 
   persistSplitTemplates();
   renderSplitTemplatesDropdown(tplId);
-  document.getElementById("splitTemplateLoadedHint").textContent = `Saved: ${tplName}`;
+  const hintEl = document.getElementById("splitTemplateLoadedHint");
+  if (hintEl) hintEl.textContent = `Saved template: ${tplName}`;
   renderAuditTab(computeFinancials());
-  showToast(`Saved split template "${tplName}" to browser localStorage`);
+  showToast(`Saved split template "${tplName}"`);
 }
 
 function applySplitModal() {
@@ -732,6 +783,8 @@ function applySplitModal() {
       code: r.code,
       note: `Split from ${parent.id} (${parent.vendor}, Orig: ${fmtZar(parent.amount)}) → ${r.code} (${acc ? acc.name : r.code})`,
       autoMatched: true,
+      manualOverride: true,
+      confirmedReview: true,
       isVarianceRow: false,
       isSplitChild: true
     };
@@ -746,20 +799,20 @@ function applySplitModal() {
 }
 
 function openAddLineModal() {
-  document.getElementById("newLineCode").innerHTML = buildAccountOptionsHtml("8010");
-  document.getElementById("newLineVendor").value = "";
-  document.getElementById("newLineAmount").value = "0.00";
-  document.getElementById("newLineNote").value = "";
+  document.getElementById("addLineCode").innerHTML = buildAccountOptionsHtml("8010");
+  document.getElementById("addLineVendor").value = "";
+  document.getElementById("addLineAmount").value = "0.00";
+  document.getElementById("addLineNote").value = "";
   document.getElementById("addLineModalBackdrop").classList.add("open");
-  setTimeout(() => document.getElementById("newLineVendor").focus(), 40);
+  setTimeout(() => document.getElementById("addLineVendor").focus(), 40);
 }
 
 function confirmAddNewLine() {
-  const sec = document.getElementById("newLineSection").value;
-  const vendor = document.getElementById("newLineVendor").value.trim();
-  const amtParsed = parseUserAmount(document.getElementById("newLineAmount").value);
-  const code = document.getElementById("newLineCode").value;
-  const customNote = document.getElementById("newLineNote").value.trim();
+  const sec = document.getElementById("addLineSection").value;
+  const vendor = document.getElementById("addLineVendor").value.trim();
+  const amtParsed = parseUserAmount(document.getElementById("addLineAmount").value);
+  const code = document.getElementById("addLineCode").value;
+  const customNote = document.getElementById("addLineNote").value.trim();
 
   if (!vendor) {
     alert("Please enter a Vendor / Transaction Description.");
@@ -784,6 +837,8 @@ function confirmAddNewLine() {
     code,
     note: customNote || `Manually added line → ${code} (${acc ? acc.name : code})`,
     autoMatched: true,
+    manualOverride: true,
+    confirmedReview: true,
     isVarianceRow: false,
     isManualLine: true
   });
@@ -794,121 +849,15 @@ function confirmAddNewLine() {
   showToast(`Added "${vendor}" (${fmtZar(amtParsed)})`);
 }
 
-function renderCompareTab(fin) {
-  const raw = activeReport.rawSectionTotals;
-  const rawRev = raw["Income"] || 0;
-  const rawCogs = raw["COGS"] || 0;
-  const rawGP = rawRev - rawCogs;
-  const rawLabour = raw["Labour"] || 0;
-  const rawPrime = rawCogs + rawLabour;
-  const rawOpex = raw["OPEX"] || 0;
-  const rawDebit = raw["Debit Orders"] || 0;
-  const rawEbitda = rawGP - rawLabour - rawOpex - rawDebit;
-  const rawNonOpex = raw["NonOPEX"] || 0;
-  const rawNet = rawEbitda - rawNonOpex;
-  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj;
-
-  const rows = [
-    {
-      label: "Net Turnover",
-      rVal: rawRev,
-      nVal: fin.netTurnover,
-      driver: fin.pilotActive
-        ? "Uses Pilot POS Turnover (Excl. VAT); cashbook Income lines suppressed"
-        : "Top-line cash inflows (less any excluded revenue lines)",
-      type: "NORMAL"
-    },
-    {
-      label: "Cost of Sales (COGS)",
-      rVal: rawCogs,
-      nVal: fin.totalCogs,
-      driver: fin.pilotActive
-        ? "Uses Pilot POS Cost of Sales (Excl. VAT); EasiShoppe kept in LP Gas (7220)"
-        : "Moves fresh produce (Market) & coffee beans into COGS; EasiShoppe moved to LP Gas",
-      type: "NORMAL"
-    },
-    { label: "GROSS PROFIT (GP)", rVal: rawGP, nVal: fin.grossProfit, driver: "Reflects true store-level food & beverage margin", type: "SUB" },
-    { label: "Labour & People Costs", rVal: rawLabour, nVal: fin.totalLabour, driver: "Consolidates Staff Transport, Uber, Uniforms & LMS training (15% VAT retained)", type: "NORMAL" },
-    { label: "PRIME COST (COGS + LABOUR)", rVal: rawPrime, nVal: fin.primeCost, driver: "Primary controllable restaurant benchmark", type: "KPI" },
-    { label: "Controllable Operating Expenses", rVal: rawOpex, nVal: fin.totalOpex, driver: "Includes Royalties, Nat. Marketing, Charity (7490) & EasiShoppe LP Gas (15% VAT retained)", type: "NORMAL" },
-    { label: "Occupancy & Debit Orders", rVal: rawDebit, nVal: fin.totalOccupancy, driver: "Isolates store rental, commercial insurance & debit orders (15% VAT retained)", type: "NORMAL" },
-    { label: "EBITDA", rVal: rawEbitda, nVal: fin.ebitda, driver: "True operating cash flow before interest, Balance Sheet VAT & Excluded items", type: "KPI" },
-    { label: "Non-OpEx / Finance Costs", rVal: rawNonOpex, nVal: fin.totalBelow, driver: "Removes SARS VAT settlement & moves LSM/Maintenance to OpEx", type: "NORMAL" },
-    { label: "NET PROFIT BEFORE TAX (P&L)", rVal: rawNet, nVal: fin.netProfitBeforeTax, driver: "True P&L profit once Pilot POS & Balance Sheet VAT adjustments are applied", type: "FINAL" },
-    {
-      label: fin.pilotActive ? "Suppressed CSV Income/COGS & Non-P&L" : "Balance Sheet VAT & Excluded Items",
-      rVal: 0,
-      nVal: totalNonPnl,
-      driver: fin.pilotActive
-        ? "Cashbook Income & COGS replaced by Pilot POS, plus SARS VAT & CapEx outside P&L"
-        : "SARS VAT liability, CapEx & items marked EXCLUDE outside P&L",
-      type: "NORMAL"
-    },
-    { label: "RECONCILED CASHBOOK SURPLUS", rVal: rawNet, nVal: fin.netCashSurplus, driver: "Exact cashbook surplus reconciliation to source report", type: "FINAL" }
-  ];
-
-  const tbody = document.getElementById("compareTableBody");
-  tbody.innerHTML = rows.map(r => {
-    const cls = r.type === "FINAL" ? "final-row" : (r.type === "KPI" ? "kpi-row" : (r.type === "SUB" ? "subtotal-row" : ""));
-    const diff = r.nVal - r.rVal;
-    return `<tr class="${cls}">
-      <td>${r.label}</td>
-      <td class="num">${fmtZar(r.rVal)}</td>
-      <td class="num">${fmtPct(r.rVal, rawRev)}</td>
-      <td class="num">${fmtZar(r.nVal)}</td>
-      <td class="num">${fmtPct(r.nVal, fin.netTurnover)}</td>
-      <td class="num">${fmtZar(diff)}</td>
-      <td style="font-size:11.5px;opacity:0.9;">${r.driver}</td>
-    </tr>`;
-  }).join("");
-
-  const chartItems = [
-    { label: "Cost of Sales (COGS)", r: rawCogs, n: fin.totalCogs },
-    { label: "Labour & People Costs", r: rawLabour, n: fin.totalLabour },
-    { label: "Controllable OpEx", r: rawOpex, n: fin.totalOpex },
-    { label: "Occupancy & Debit Orders", r: rawDebit, n: fin.totalOccupancy },
-    { label: "Non-OpEx / Interest", r: rawNonOpex, n: fin.totalBelow },
-    { label: "Net Profit Before Tax", r: rawNet, n: fin.netProfitBeforeTax }
-  ];
-  const maxVal = Math.max(...chartItems.flatMap(x => [Math.abs(x.r), Math.abs(x.n)]), 1);
-
-  document.getElementById("comparisonBars").innerHTML = chartItems.map(c => {
-    const wR = Math.min(100, Math.max(1, (Math.abs(c.r) / maxVal) * 100)).toFixed(1);
-    const wN = Math.min(100, Math.max(1, (Math.abs(c.n) / maxVal) * 100)).toFixed(1);
-    return `<div class="bar-row">
-      <div style="font-weight:600;font-size:12px;">${c.label}</div>
-      <div class="bar-tracks">
-        <div class="bar-track" title="Raw: ${fmtZar(c.r)}"><div class="bar-fill-raw" style="width:${wR}%"></div></div>
-        <div class="bar-track" title="2026: ${fmtZar(c.n)}"><div class="bar-fill-2026" style="width:${wN}%"></div></div>
-      </div>
-      <div style="font-family:var(--font-mono);font-size:11px;text-align:right;">
-        <div style="color:var(--text-secondary);">Raw: ${fmtZar(c.r)}</div>
-        <div style="color:var(--accent-gold);font-weight:700;">2026: ${fmtZar(c.n)}</div>
-      </div>
-    </div>`;
-  }).join("");
-}
-
-function buildEffectiveRulesByCode() {
-  const merged = { ...DEFAULT_VENDOR_RULES, ...customRules };
-  const byCode = {};
-  Object.entries(merged).forEach(([vendorKey, rule]) => {
-    const code = migrateLegacyCode(rule.code);
-    if (!byCode[code]) byCode[code] = [];
-    byCode[code].push(vendorKey);
-  });
-  Object.keys(byCode).forEach(code => byCode[code].sort());
-  return byCode;
-}
-
+// ============================================================================
+// 5C. TAB 3: 2026 CHART OF ACCOUNTS REFERENCE
+// ============================================================================
 function renderCoaTab(fin) {
   const tbody = document.getElementById("coaTableBody");
-  const q = document.getElementById("coaSearch").value.trim().toLowerCase();
-  const secFilter = document.getElementById("coaSectionFilter").value;
-  const rulesByCode = buildEffectiveRulesByCode();
+  if (!tbody) return;
 
-  const totalAccounts = COA.filter(r => r.code).length;
-  document.getElementById("coaCountTab").textContent = totalAccounts;
+  const q = (document.getElementById("coaSearch")?.value || "").trim().toLowerCase();
+  const secFilter = document.getElementById("coaSectionFilter")?.value || "ALL";
 
   let visibleCount = 0;
   let html = "";
@@ -916,17 +865,15 @@ function renderCoaTab(fin) {
 
   COA.forEach(row => {
     if (row.type === "HEADER") {
-      pendingHeader = (secFilter !== "ALL" && row.sec !== secFilter) ? null : row;
+      pendingHeader = row;
       return;
     }
     if (!row.code) return;
     if (secFilter !== "ALL" && row.sec !== secFilter) return;
 
-    const mappedVendors = rulesByCode[row.code] || [];
-    const vatText = row.vatable ? "Vatable (15%)" : "Non-VAT / Statutory";
-
+    const vatText = row.vatable ? "Vatable (15%)" : "Non-VAT";
     if (q) {
-      const hay = `${row.code} ${row.name} ${row.group} ${vatText} ${mappedVendors.join(" ")}`.toLowerCase();
+      const hay = `${row.code} ${row.name} ${row.group} ${vatText} ${row.keywords || ""}`.toLowerCase();
       if (!hay.includes(q)) return;
     }
 
@@ -936,94 +883,90 @@ function renderCoaTab(fin) {
     }
 
     visibleCount++;
-    const activeLines = fin && fin.accCounts ? (fin.accCounts[row.code] || 0) : 0;
-    const vatPill = row.vatable
-      ? `<span class="pill pill-green">Vatable (15%)</span>`
-      : `<span class="pill pill-slate">Non-VAT / Statutory</span>`;
-
-    const vendorsHtml = mappedVendors.length > 0
-      ? `<div class="vendor-chips">${mappedVendors.map(v => `<span class="v-chip">${escapeHtml(v)}</span>`).join("")}</div>`
-      : `<span style="color:var(--text-muted);font-size:11.5px;">No fixed vendor rule (manual assignment)</span>`;
+    const activeAmt = fin && fin.accTotals ? (fin.accTotals[row.code] || 0) : 0;
+    const vatBadge = row.vatable
+      ? `<span class="badge badge-green">Vatable 15%</span>`
+      : `<span class="badge badge-gray">Non-VAT</span>`;
 
     html += `<tr>
-      <td class="center"><span class="code-badge">${escapeHtml(row.code)}</span></td>
+      <td><span class="badge badge-gray">${escapeHtml(row.code)}</span></td>
       <td style="font-weight:600;">${escapeHtml(row.name)}</td>
-      <td style="color:var(--text-secondary);font-size:12px;">${escapeHtml(row.group)}</td>
-      <td class="center">${vatPill}</td>
-      <td>${vendorsHtml}</td>
-      <td class="center" style="font-family:var(--font-mono);color:${activeLines > 0 ? "var(--accent-gold)" : "var(--text-muted)"};font-weight:${activeLines > 0 ? "700" : "400"};">${activeLines}</td>
+      <td style="color:var(--qb-text-secondary); font-size:12px;">${escapeHtml(row.group)}</td>
+      <td>${vatBadge}</td>
+      <td class="num" style="font-weight:${Math.abs(activeAmt) >= 0.005 ? "700" : "400"}; color:${Math.abs(activeAmt) >= 0.005 ? "var(--qb-green-hover)" : "var(--qb-text-muted)"};">${fmtZar(activeAmt)}</td>
+      <td style="font-size:12px; color:var(--qb-text-muted);">${escapeHtml(row.keywords || "")}</td>
     </tr>`;
   });
 
   if (visibleCount === 0) {
-    html = `<tr><td colspan="6" class="center" style="padding:20px;color:var(--text-secondary);">No GL codes match your filter criteria.</td></tr>`;
+    html = `<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--qb-text-muted);">No GL codes match your filter criteria.</td></tr>`;
   }
 
-  document.getElementById("coaSummaryStrip").textContent =
-    `Showing ${visibleCount} of ${totalAccounts} 2026 GL Accounts (Uneditable Reference)`;
   tbody.innerHTML = html;
 }
 
 // ============================================================================
-// 7. SNAPSHOTS & RULES / TEMPLATES MODAL
+// 6. SNAPSHOTS & VENDOR RULES MODAL
 // ============================================================================
 function renderSnapshotDropdown() {
   const sel = document.getElementById("savedReportsSelect");
+  if (!sel) return;
   const keys = Object.keys(savedSnapshots);
-  let opts = `<option value="">-- Saved Snapshots (${keys.length}) --</option>`;
+  let opts = `<option value="">-- Current Working Draft (${keys.length} saved) --</option>`;
   keys.sort((a, b) => (savedSnapshots[b].period || "").localeCompare(savedSnapshots[a].period || "")).forEach(k => {
     const snap = savedSnapshots[k];
     const selected = activeReport && activeReport.id === snap.id ? "selected" : "";
     const pTag = snap.period ? `[${snap.period}] ` : "";
-    opts += `<option value="${snap.id}" ${selected}>${escapeHtml(pTag + snap.name)} (${snap.items.length} lines)</option>`;
+    opts += `<option value="${escapeAttr(snap.id)}" ${selected}>${escapeHtml(pTag + snap.name)}</option>`;
   });
   sel.innerHTML = opts;
 }
 
 function updateRuleBadge() {
-  document.getElementById("ruleCountBadge").textContent = Object.keys(customRules).length;
-  document.getElementById("tplCountBadge").textContent = Object.keys(splitTemplates).length;
+  const badge = document.getElementById("ruleCountBadge");
+  if (badge) {
+    badge.textContent = Object.keys(customRules).length + Object.keys(splitTemplates).length;
+  }
 }
 
 function renderRulesModalTable() {
-  const tplTbody = document.getElementById("splitTemplatesManagerTbody");
-  const tplList = Object.values(splitTemplates).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-  if (tplList.length === 0) {
-    tplTbody.innerHTML = `<tr><td colspan="5" class="center" style="color:var(--text-secondary);padding:16px;">No recurring split templates saved yet. Click <strong>Split</strong> on any row in Tab 2 to create and save one.</td></tr>`;
-  } else {
-    tplTbody.innerHTML = tplList.map(tpl => {
-      const modeLabel = tpl.mode === "PCT" ? "% Ratio" : "Fixed ZAR";
-      const autoLabel = tpl.autoApplyOnUpload ? "Auto-Split ON" : "Manual Apply";
-      const breakdownHtml = (tpl.rows || []).map(r => {
-        const valText = tpl.mode === "PCT" ? `${Number(r.pct || 0).toFixed(1)}%` : fmtZar(r.amount);
-        return `<span class="v-chip">${escapeHtml(r.suffix)} (${r.code}: ${valText})</span>`;
-      }).join("");
-      return `<tr>
-        <td style="font-weight:600;">${escapeHtml(tpl.name)}</td>
-        <td style="font-family:var(--font-mono);color:var(--text-secondary);">${tpl.vendorKey ? escapeHtml(tpl.vendorKey) : "&mdash;"}</td>
-        <td class="center"><span class="pill ${tpl.autoApplyOnUpload ? "pill-green" : "pill-gold"}">${modeLabel} &bull; ${autoLabel}</span></td>
-        <td><div class="vendor-chips">${breakdownHtml}</div></td>
-        <td class="center"><button type="button" onclick="deleteSplitTemplateById('${escapeAttr(tpl.id)}')" style="color:#f87171;padding:3px 8px;font-size:11px;">Remove</button></td>
-      </tr>`;
-    }).join("");
-  }
-
   const tbody = document.getElementById("rulesTableBody");
-  const keys = Object.keys(customRules).sort();
-  if (keys.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="center" style="color:var(--text-secondary);padding:18px;">No custom single-vendor overrides saved yet. Change any vendor's GL code in Tab 1 or Tab 2 to store a permanent rule.</td></tr>`;
+  if (!tbody) return;
+
+  const ruleKeys = Object.keys(customRules).sort();
+  const tplList = Object.values(splitTemplates).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+
+  if (ruleKeys.length === 0 && tplList.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--qb-text-muted); padding:22px;">No custom vendor rules or split templates saved yet. Map any vendor in Tab 2 to store a permanent rule.</td></tr>`;
     return;
   }
-  tbody.innerHTML = keys.map(k => {
+
+  let html = "";
+
+  ruleKeys.forEach(k => {
     const r = customRules[k];
     const acc = ACCOUNT_MAP[r.code];
-    return `<tr>
-      <td style="font-family:var(--font-mono);">${escapeHtml(k)}</td>
-      <td><span class="code-badge">${r.code}</span></td>
-      <td>${acc ? escapeHtml(acc.name) : "Unknown"}</td>
-      <td class="center"><button type="button" onclick="deleteCustomRule('${escapeAttr(k)}')" style="color:#f87171;padding:3px 8px;font-size:11px;">Remove</button></td>
+    html += `<tr>
+      <td style="font-family:monospace; font-size:12px;">${escapeHtml(k)}</td>
+      <td style="font-weight:600;">${escapeHtml(r.vendor || k)}</td>
+      <td><span class="badge badge-green">${escapeHtml(r.code)} &mdash; ${acc ? escapeHtml(acc.name) : "Unknown"}</span></td>
+      <td style="font-size:12px; color:var(--qb-text-secondary);">${escapeHtml(r.note || "Custom Vendor Rule")}</td>
+      <td><button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteCustomRule('${escapeAttr(k)}')">Delete</button></td>
     </tr>`;
-  }).join("");
+  });
+
+  tplList.forEach(tpl => {
+    const breakdown = (tpl.rows || []).map(r => `${r.suffix} (${r.code})`).join(", ");
+    html += `<tr style="background:#f9fafb;">
+      <td style="font-family:monospace; font-size:12px;">${escapeHtml(tpl.vendorKey || "Split Template")}</td>
+      <td style="font-weight:600;">[Split Template] ${escapeHtml(tpl.name)}</td>
+      <td><span class="badge badge-amber">${(tpl.rows || []).length} Split Lines</span></td>
+      <td style="font-size:12px; color:var(--qb-text-secondary);">${escapeHtml(breakdown)}</td>
+      <td><button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteSplitTemplateById('${escapeAttr(tpl.id)}')">Delete</button></td>
+    </tr>`;
+  });
+
+  tbody.innerHTML = html;
 }
 
 window.deleteSplitTemplateById = function(tplId) {
