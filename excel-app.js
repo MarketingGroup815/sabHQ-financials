@@ -1,5 +1,5 @@
 // ============================================================================
-// 9. QUICK-APPROVE REVIEW TICKS, 7% BASE RENT, CATEGORIZED DROPDOWNS & EXPORTS
+// 9. UNLOCKED EXCLUDED DROPDOWNS, QB BATCH PROMPTS, REVIEW TICKS & 7% RENT
 // ============================================================================
 (function installFinancialHooks() {
   if (window.__sabinoFinancialHooksInstalled) return;
@@ -8,13 +8,11 @@
   function applyPostComputeHooks(fin, rep) {
     if (!fin) return fin;
 
-    // 1. Preserve confirmed "Needs Review" items across renderAll() recomputations
+    // 1. Preserve confirmed & manually overridden rows across renderAll()
     if (rep && Array.isArray(rep.items)) {
       let reviewCount = 0;
       rep.items.forEach(item => {
         if (!item) return;
-        const suppressed = typeof window.isItemSuppressedByPilot === "function" && window.isItemSuppressedByPilot(rep, item);
-        if (suppressed) return;
 
         const vKey = typeof normKey === "function"
           ? normKey(item.vendor || "")
@@ -24,13 +22,24 @@
 
         if (item.confirmedReview || hasConfirmedRule) {
           item.confirmedReview = true;
-          if (savedRule && savedRule.code && !item.isSplitChild) {
+          if (savedRule && savedRule.code && !item.isSplitChild && !item.manualOverride) {
             item.code = savedRule.code;
           }
-          item._status = "Mapped (Confirmed)";
+          if (item.code === "EXCLUDE") {
+            item._status = "Excluded (Manual)";
+          } else if (!/Split/i.test(item._status || "")) {
+            item._status = item.manualOverride ? "Mapped (Manual Override)" : "Mapped (Confirmed)";
+          }
+        } else if (item.manualOverride) {
+          if (item.code === "EXCLUDE") {
+            item._status = "Excluded (Manual)";
+          } else if (!/Split/i.test(item._status || "")) {
+            item._status = "Mapped (Manual Override)";
+          }
         }
 
-        if (/Needs Review/i.test(item._status || "")) {
+        const suppressed = typeof window.isItemSuppressedByPilot === "function" && window.isItemSuppressedByPilot(rep, item);
+        if (!suppressed && /Needs Review/i.test(item._status || "")) {
           reviewCount++;
         }
       });
@@ -62,22 +71,31 @@
     return fin;
   }
 
-  if (typeof window.isItemSuppressedByPilot === "function") {
-    const origSuppressed = window.isItemSuppressedByPilot;
-    window.isItemSuppressedByPilot = function(rep, item) {
-      if (origSuppressed(rep, item)) return true;
-      if (
-        rep &&
-        rep.pilotMode &&
-        Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 &&
-        item &&
-        item.code === "8010"
-      ) {
-        return true;
+  // Only suppress true Income/COGS source rows (or un-overridden 8010) in Pilot Mode
+  window.isItemSuppressedByPilot = function(rep, item) {
+    if (!rep || !rep.pilotMode || !item) return false;
+    if (item.manualOverride) return false;
+
+    const hasPilotNums =
+      Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 ||
+      Math.abs(Number(rep.pilotCogsExVat || 0)) >= 0.005;
+    if (!hasPilotNums) return false;
+
+    const sec = String(item.origSection || "").trim();
+    if (sec === "Income" || sec === "COGS") {
+      // Allow items explicitly moved out of Income/COGS (e.g., EasiShoppe LP Gas 7220) to remain active
+      if (item.code && !/^(4|5)\d{3}$/.test(item.code) && item.code !== "EXCLUDE") {
+        return false;
       }
-      return false;
-    };
-  }
+      return true;
+    }
+
+    if (Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 && item.code === "8010") {
+      return true;
+    }
+
+    return false;
+  };
 
   if (typeof window.computeFinancialsForReport === "function") {
     const origComputeForRep = window.computeFinancialsForReport;
@@ -96,6 +114,142 @@
   }
 })();
 
+function getVendorNormKey(vendorStr) {
+  return typeof normKey === "function"
+    ? normKey(vendorStr || "")
+    : String(vendorStr || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function showQbVendorBatchPrompt(item, chosenCode) {
+  if (!item || !item.vendor || item.isSplitChild || !activeReport || !Array.isArray(activeReport.items)) return;
+  const vKey = getVendorNormKey(item.vendor);
+  if (!vKey) return;
+
+  const matchingSiblings = activeReport.items.filter(x =>
+    x &&
+    x.id !== item.id &&
+    !x.isSplitChild &&
+    getVendorNormKey(x.vendor) === vKey &&
+    x.code !== chosenCode
+  );
+
+  const searchEl = document.getElementById("auditSearch");
+  const panel = searchEl ? searchEl.closest(".tab-panel") : document.getElementById("tab-audit");
+  if (!panel) return;
+
+  let banner = document.getElementById("qbBatchVendorPrompt");
+  if (matchingSiblings.length === 0) {
+    if (banner) banner.remove();
+    return;
+  }
+
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "qbBatchVendorPrompt";
+    const tableEl = panel.querySelector("table");
+    if (tableEl && tableEl.parentNode) {
+      tableEl.parentNode.insertBefore(banner, tableEl);
+    } else {
+      panel.appendChild(banner);
+    }
+  }
+
+  const acc = typeof ACCOUNT_MAP !== "undefined" ? ACCOUNT_MAP[chosenCode] : null;
+  const targetLabel = chosenCode === "EXCLUDE"
+    ? "EXCLUDE — Exclude from P&L"
+    : `${chosenCode} — ${acc ? acc.name : chosenCode}`;
+
+  banner.style.cssText = [
+    "display:flex",
+    "flex-wrap:wrap",
+    "align-items:center",
+    "justify-content:space-between",
+    "gap:10px",
+    "padding:10px 14px",
+    "margin:10px 0",
+    "border-radius:8px",
+    "border:1.5px solid #2ca01c",
+    "background:rgba(44, 160, 28, 0.12)",
+    "color:inherit",
+    "font-size:13px"
+  ].join(";");
+
+  banner.innerHTML = `
+    <div>
+      <strong>QuickBooks Rule Suggestion:</strong> Found <strong>${matchingSiblings.length}</strong> other transaction${matchingSiblings.length > 1 ? "s" : ""} for
+      <strong>"${escapeHtml(item.vendor)}"</strong>. Map all to <strong>${escapeHtml(targetLabel)}</strong> and save rule?
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button type="button" id="btnQbApplyBatch" style="background:#2ca01c; color:#fff; border:none; border-radius:6px; padding:6px 12px; font-weight:700; cursor:pointer;">
+        Apply to All (${matchingSiblings.length + 1}) &amp; Save Rule
+      </button>
+      <button type="button" id="btnQbDismissBatch" style="background:transparent; color:inherit; border:1px solid currentColor; border-radius:6px; padding:5px 10px; opacity:0.8; cursor:pointer;">
+        Just This One
+      </button>
+    </div>
+  `;
+
+  document.getElementById("btnQbApplyBatch").addEventListener("click", () => {
+    matchingSiblings.forEach(sib => {
+      sib.code = chosenCode;
+      sib.manualOverride = true;
+      sib.confirmedReview = true;
+      sib._status = chosenCode === "EXCLUDE" ? "Excluded (Manual)" : "Mapped (Batch Rule)";
+    });
+    if (typeof customRules === "object" && customRules !== null) {
+      customRules[vKey] = {
+        vendor: item.vendor,
+        code: chosenCode,
+        confirmed: true,
+        note: `Batch rule (${acc ? acc.name : chosenCode})`
+      };
+      if (typeof persistRules === "function") persistRules();
+      if (typeof updateRuleBadge === "function") updateRuleBadge();
+    }
+    banner.remove();
+    if (typeof autoSaveActiveState === "function") autoSaveActiveState();
+    if (typeof renderAll === "function") renderAll();
+    if (typeof showToast === "function") {
+      showToast(`Applied ${targetLabel} to all ${matchingSiblings.length + 1} "${item.vendor}" lines & saved rule`);
+    }
+  });
+
+  document.getElementById("btnQbDismissBatch").addEventListener("click", () => {
+    banner.remove();
+  });
+}
+
+function handleManualAuditGlChange(item, newCode) {
+  if (!item || !newCode) return;
+  item.code = newCode;
+  item.manualOverride = true;
+  item.confirmedReview = true;
+  item._status = newCode === "EXCLUDE" ? "Excluded (Manual)" : "Mapped (Manual Override)";
+  if (item.note && /Needs Review|Unmapped|Auto-excluded/i.test(item.note)) {
+    item.note = item.note.replace(/\b(Needs Review|Unmapped)\b/gi, "Manual Override").trim();
+  }
+
+  const acc = typeof ACCOUNT_MAP !== "undefined" ? ACCOUNT_MAP[newCode] : null;
+  const vKey = getVendorNormKey(item.vendor);
+  if (typeof customRules === "object" && customRules !== null && vKey && !item.isSplitChild) {
+    customRules[vKey] = {
+      vendor: item.vendor,
+      code: newCode,
+      confirmed: true,
+      note: `Manual rule (${acc ? acc.name : newCode})`
+    };
+    if (typeof persistRules === "function") persistRules();
+    if (typeof updateRuleBadge === "function") updateRuleBadge();
+  }
+
+  if (typeof autoSaveActiveState === "function") autoSaveActiveState();
+  if (typeof renderAll === "function") renderAll();
+  showQbVendorBatchPrompt(item, newCode);
+  if (typeof showToast === "function") {
+    showToast(`Mapped "${item.vendor}" → ${newCode}${acc ? " (" + acc.name + ")" : ""}`);
+  }
+}
+
 function confirmReviewItemWithSuggestedGl(item, selEl) {
   if (!item) return;
   const chosenCode = selEl && selEl.value ? selEl.value : item.code;
@@ -104,16 +258,14 @@ function confirmReviewItemWithSuggestedGl(item, selEl) {
   item.code = chosenCode;
   item.confirmedReview = true;
   item.manualOverride = true;
-  item._status = "Mapped (Confirmed)";
+  item._status = chosenCode === "EXCLUDE" ? "Excluded (Manual)" : "Mapped (Confirmed)";
   if (item.note && /Needs Review|Unmapped/i.test(item.note)) {
     item.note = item.note.replace(/\b(Needs Review|Unmapped)\b/gi, "Confirmed").trim();
   }
 
   const acc = typeof ACCOUNT_MAP !== "undefined" ? ACCOUNT_MAP[chosenCode] : null;
   if (typeof customRules === "object" && customRules !== null && item.vendor && !item.isSplitChild) {
-    const vKey = typeof normKey === "function"
-      ? normKey(item.vendor)
-      : String(item.vendor).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const vKey = getVendorNormKey(item.vendor);
     if (vKey) {
       customRules[vKey] = {
         vendor: item.vendor,
@@ -128,6 +280,7 @@ function confirmReviewItemWithSuggestedGl(item, selEl) {
 
   if (typeof autoSaveActiveState === "function") autoSaveActiveState();
   if (typeof renderAll === "function") renderAll();
+  showQbVendorBatchPrompt(item, chosenCode);
   if (typeof showToast === "function") {
     showToast(`Confirmed & mapped "${item.vendor}" → ${chosenCode}${acc ? " (" + acc.name + ")" : ""}`);
   }
@@ -138,7 +291,6 @@ function findAuditItemForTableRow(tr) {
     return null;
   }
 
-  // 1. Check data-id / data-item-id on row or any child element (select, button, td)
   const attrOwner = (tr.hasAttribute("data-id") || tr.hasAttribute("data-item-id"))
     ? tr
     : tr.querySelector("[data-id], [data-item-id]");
@@ -148,7 +300,6 @@ function findAuditItemForTableRow(tr) {
     if (byAttr) return byAttr;
   }
 
-  // 2. Check inline handler attributes (onchange / onclick) in row HTML for exact item.id
   const rowHtml = tr.innerHTML || "";
   for (let i = 0; i < activeReport.items.length; i++) {
     const candidate = activeReport.items[i];
@@ -159,19 +310,15 @@ function findAuditItemForTableRow(tr) {
     }
   }
 
-  // 3. Check first cell text against item.id
   const firstCellText = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : "";
   if (firstCellText) {
     const byId = activeReport.items.find(x => String(x.id) === firstCellText);
     if (byId) return byId;
   }
 
-  // 4. Fallback: match vendor string on Needs Review items
   const rowText = tr.textContent || "";
   return activeReport.items.find(x =>
-    /Needs Review/i.test(x._status || "") &&
-    x.vendor &&
-    rowText.includes(x.vendor)
+    x.vendor && rowText.includes(x.vendor)
   ) || null;
 }
 
@@ -182,20 +329,38 @@ function enhanceVendorReviewRows() {
   if (!tbody) return;
 
   tbody.querySelectorAll("tr").forEach(tr => {
+    const item = findAuditItemForTableRow(tr);
+    const sel = tr.querySelector("select");
+
+    // Always unlock excluded / disabled GL dropdowns so any account can be reassigned
+    if (sel) {
+      if (sel.disabled || sel.hasAttribute("disabled")) {
+        sel.disabled = false;
+        sel.removeAttribute("disabled");
+        sel.style.opacity = "1";
+        sel.style.cursor = "pointer";
+        sel.title = "Select any 2026 GL account to reclassify this line";
+      }
+      if (item && sel.dataset.manualOverrideHooked !== "1") {
+        sel.dataset.manualOverrideHooked = "1";
+        sel.addEventListener("change", (e) => {
+          e.stopImmediatePropagation();
+          handleManualAuditGlChange(item, sel.value);
+        }, true);
+      }
+    }
+
     if (tr.dataset.reviewTickAdded === "1") return;
     tr.dataset.reviewTickAdded = "1";
 
-    const item = findAuditItemForTableRow(tr);
-    if (!item) return;
+    if (!item || !sel) return;
 
     const isSuppressed = typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
     if (isSuppressed) return;
 
     const needsReview = /Needs Review/i.test(item._status || "") && !item.confirmedReview;
     if (!needsReview) return;
-
-    const sel = tr.querySelector("select");
-    if (!sel || sel.parentElement.querySelector(".btn-approve-review")) return;
+    if (sel.parentElement.querySelector(".btn-approve-review")) return;
 
     const wrap = document.createElement("div");
     wrap.style.cssText = "display:flex; align-items:center; gap:6px; width:100%;";
@@ -613,7 +778,6 @@ function exportThreeTabWorkbook() {
   const periodFull = formatFullMonthYear(activeReport.period);
   const generatedDate = new Date().toLocaleDateString("en-ZA", { year: "numeric", month: "short", day: "numeric" });
 
-  // Exclude Section 7 (Balance Sheet & Excluded Items) and R 0.00 GL accounts from downloaded P&L
   const activePnlRows = COA.filter(item => {
     if (isNonPnlSectionRow(item)) return false;
     if (!item.code) return true;
@@ -659,7 +823,6 @@ function exportThreeTabWorkbook() {
   const wsPnl = XLSX.utils.aoa_to_sheet(wsPnlData);
   const netRevRow = rowIndexMap["NET_TURNOVER"];
 
-  // Style Banner & Column Headers on Tab 1
   styleRangeRow(wsPnl, 1, ["A", "B", "C", "D"], PEGASUS_XLSX_STYLES.title);
   styleRangeRow(wsPnl, 2, ["A", "B", "C", "D"], PEGASUS_XLSX_STYLES.subtitle);
   wsPnl["A4"].s = PEGASUS_XLSX_STYLES.thLeft;
@@ -1281,7 +1444,6 @@ document.addEventListener("DOMContentLoaded", () => {
     e.target.value = "";
   });
 
-  // Global & Dropzone Drag-and-Drop Support across all tabs
   const dz = document.getElementById("dropzone");
   window.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -1307,7 +1469,6 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(`Assigned reporting period ${activeReport.period}`);
   });
 
-  // Pilot POS Override Mode Controls (Excl. VAT Turnover, COGS & 7% Base Rent)
   const chkPilotMode = document.getElementById("chkPilotMode");
   if (chkPilotMode) {
     chkPilotMode.addEventListener("change", (e) => {
@@ -1437,7 +1598,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("coaSearch").addEventListener("input", () => renderCoaTab(computeFinancials()));
   document.getElementById("coaSectionFilter").addEventListener("change", () => renderCoaTab(computeFinancials()));
 
-  // Month-over-Month Controls
   document.getElementById("momFySelect").addEventListener("change", renderMomTab);
   document.getElementById("momDetailSelect").addEventListener("change", renderMomTab);
   document.getElementById("chkMomShowPct").addEventListener("change", renderMomTab);
@@ -1445,7 +1605,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnMomPdf = document.getElementById("btnExportMomPdf");
   if (btnMomPdf) btnMomPdf.addEventListener("click", () => exportStatementPdf("MOM"));
 
-  // Split Modal Listeners
   const splitBackdrop = document.getElementById("splitModalBackdrop");
   document.getElementById("btnCloseSplitModal").addEventListener("click", () => splitBackdrop.classList.remove("open"));
   document.getElementById("btnCancelSplit").addEventListener("click", () => splitBackdrop.classList.remove("open"));
@@ -1479,7 +1638,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btnSaveSplitTemplate").addEventListener("click", saveCurrentSplitAsTemplate);
   document.getElementById("btnConfirmSplit").addEventListener("click", applySplitModal);
 
-  // Add Line Modal Listeners
   const addBackdrop = document.getElementById("addLineModalBackdrop");
   document.getElementById("btnOpenAddLine").addEventListener("click", openAddLineModal);
   document.getElementById("btnCloseAddModal").addEventListener("click", () => addBackdrop.classList.remove("open"));
@@ -1487,12 +1645,10 @@ document.addEventListener("DOMContentLoaded", () => {
   addBackdrop.addEventListener("click", (e) => { if (e.target === addBackdrop) addBackdrop.classList.remove("open"); });
   document.getElementById("btnConfirmAddLine").addEventListener("click", confirmAddNewLine);
 
-  // Export Excel & PDF
   document.getElementById("btnExportXlsx").addEventListener("click", exportThreeTabWorkbook);
   const btnPnlPdf = document.getElementById("btnExportPdf");
   if (btnPnlPdf) btnPnlPdf.addEventListener("click", () => exportStatementPdf("PNL"));
 
-  // Rules & Templates Modal
   const modal = document.getElementById("rulesModalBackdrop");
   document.getElementById("btnRulesModal").addEventListener("click", () => {
     renderRulesModalTable();
@@ -1560,7 +1716,6 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("Custom vendor rules cleared");
   });
 
-  // Automatically categorize GL dropdowns & add green quick-approve ticks on Needs Review rows
   let domEnhanceScheduled = false;
   const domEnhancer = new MutationObserver(() => {
     if (domEnhanceScheduled) return;
@@ -1573,7 +1728,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   domEnhancer.observe(document.body, { childList: true, subtree: true });
 
-  // Boot initial state
   let booted = false;
   try {
     const draftRaw = localStorage.getItem(LS_KEYS.WORKING_DRAFT);
