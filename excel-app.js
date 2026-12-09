@@ -1,5 +1,5 @@
 // ============================================================================
-// 9. PILOT 7% BASE RENT HOOK, CATEGORIZED DROPDOWNS & SPUR PEGASUS EXPORTS
+// 9. QUICK-APPROVE REVIEW TICKS, 7% BASE RENT, CATEGORIZED DROPDOWNS & EXPORTS
 // ============================================================================
 (function installPilotBaseRentHook() {
   if (window.__sabinoPilotBaseRentHooked) return;
@@ -62,6 +62,138 @@
     };
   }
 })();
+
+function confirmReviewItemWithSuggestedGl(item, selEl) {
+  if (!item) return;
+  const chosenCode = selEl && selEl.value ? selEl.value : item.code;
+  if (!chosenCode) return;
+
+  item.code = chosenCode;
+  item._status = "Mapped (Confirmed)";
+  if (item.note && /Needs Review|Unmapped/i.test(item.note)) {
+    item.note = item.note.replace(/\b(Needs Review|Unmapped)\b/gi, "Confirmed").trim();
+  }
+
+  const acc = typeof ACCOUNT_MAP !== "undefined" ? ACCOUNT_MAP[chosenCode] : null;
+  if (typeof customRules === "object" && customRules !== null && item.vendor && !item.isSplitChild) {
+    const vKey = typeof normKey === "function"
+      ? normKey(item.vendor)
+      : String(item.vendor).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (vKey) {
+      customRules[vKey] = {
+        vendor: item.vendor,
+        code: chosenCode,
+        note: `Confirmed rule (${acc ? acc.name : chosenCode})`
+      };
+      if (typeof persistRules === "function") persistRules();
+      if (typeof updateRuleBadge === "function") updateRuleBadge();
+    }
+  }
+
+  if (typeof autoSaveActiveState === "function") autoSaveActiveState();
+  if (typeof renderAll === "function") renderAll();
+  if (typeof showToast === "function") {
+    showToast(`Confirmed & mapped "${item.vendor}" → ${chosenCode}${acc ? " (" + acc.name + ")" : ""}`);
+  }
+}
+
+function findAuditItemForTableRow(tr) {
+  if (!tr || typeof activeReport === "undefined" || !activeReport || !Array.isArray(activeReport.items)) {
+    return null;
+  }
+  const attrOwner = tr.hasAttribute("data-id") || tr.hasAttribute("data-item-id")
+    ? tr
+    : tr.querySelector("[data-id], [data-item-id]");
+  const directId = attrOwner ? (attrOwner.getAttribute("data-id") || attrOwner.getAttribute("data-item-id")) : "";
+  if (directId) {
+    const byAttr = activeReport.items.find(x => String(x.id) === String(directId));
+    if (byAttr) return byAttr;
+  }
+
+  const firstCellText = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : "";
+  if (firstCellText) {
+    const byId = activeReport.items.find(x => String(x.id) === firstCellText);
+    if (byId) return byId;
+  }
+
+  const rowText = tr.textContent || "";
+  return activeReport.items.find(x =>
+    /Needs Review/i.test(x._status || "") &&
+    x.vendor &&
+    rowText.includes(x.vendor)
+  ) || null;
+}
+
+function enhanceVendorReviewRows() {
+  const searchEl = document.getElementById("auditSearch");
+  const panel = searchEl ? searchEl.closest(".tab-panel") : document;
+  const tbody = panel ? panel.querySelector("tbody") : null;
+  if (!tbody) return;
+
+  tbody.querySelectorAll("tr").forEach(tr => {
+    if (tr.dataset.reviewTickAdded === "1") return;
+    tr.dataset.reviewTickAdded = "1";
+
+    const item = findAuditItemForTableRow(tr);
+    const isSuppressed = item && typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
+    if (isSuppressed) return;
+
+    const needsReview = item
+      ? /Needs Review/i.test(item._status || "")
+      : /Needs Review/i.test(tr.textContent || "");
+    if (!needsReview || !item) return;
+
+    const sel = tr.querySelector("select");
+    if (!sel || sel.parentElement.querySelector(".btn-approve-review")) return;
+
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex; align-items:center; gap:6px; width:100%;";
+    sel.parentNode.insertBefore(wrap, sel);
+    sel.style.flex = "1 1 auto";
+    sel.style.minWidth = "0";
+    wrap.appendChild(sel);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-approve-review";
+    btn.innerHTML = "&#10003;";
+    btn.title = "Confirm suggested GL account & remove from Needs Review";
+    btn.setAttribute("aria-label", "Confirm suggested GL account");
+    btn.style.cssText = [
+      "flex:0 0 auto",
+      "width:28px",
+      "height:28px",
+      "border-radius:6px",
+      "border:1.5px solid #16a34a",
+      "background:#dcfce7",
+      "color:#15803d",
+      "font-weight:800",
+      "font-size:15px",
+      "line-height:1",
+      "cursor:pointer",
+      "display:inline-flex",
+      "align-items:center",
+      "justify-content:center",
+      "transition:all 0.15s ease"
+    ].join(";");
+
+    btn.addEventListener("mouseenter", () => {
+      btn.style.background = "#16a34a";
+      btn.style.color = "#ffffff";
+    });
+    btn.addEventListener("mouseleave", () => {
+      btn.style.background = "#dcfce7";
+      btn.style.color = "#15803d";
+    });
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      confirmReviewItemWithSuggestedGl(item, sel);
+    });
+
+    wrap.appendChild(btn);
+  });
+}
 
 function formatGlGroupLabel(rawLabel) {
   const cleaned = String(rawLabel || "").replace(/^\d+\.\s*/, "").trim();
@@ -1377,17 +1509,18 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("Custom vendor rules cleared");
   });
 
-  // Automatically categorize all GL <select> dropdowns whenever tables or modals render
-  let glObserverScheduled = false;
-  const glObserver = new MutationObserver(() => {
-    if (glObserverScheduled) return;
-    glObserverScheduled = true;
+  // Automatically categorize GL dropdowns & add green quick-approve ticks on Needs Review rows
+  let domEnhanceScheduled = false;
+  const domEnhancer = new MutationObserver(() => {
+    if (domEnhanceScheduled) return;
+    domEnhanceScheduled = true;
     requestAnimationFrame(() => {
-      glObserverScheduled = false;
+      domEnhanceScheduled = false;
       categorizeAllGlDropdowns(document);
+      enhanceVendorReviewRows();
     });
   });
-  glObserver.observe(document.body, { childList: true, subtree: true });
+  domEnhancer.observe(document.body, { childList: true, subtree: true });
 
   // Boot initial state
   let booted = false;
@@ -1414,4 +1547,5 @@ document.addEventListener("DOMContentLoaded", () => {
   autoSaveActiveState();
   renderAll();
   categorizeAllGlDropdowns(document);
+  enhanceVendorReviewRows();
 });
