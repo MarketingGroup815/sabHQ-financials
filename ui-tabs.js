@@ -20,7 +20,6 @@ window.jumpToReviewAudit = function() {
 };
 
 function renderAll() {
-  if (!activeReport) return;
   const fin = computeFinancials();
   if (!fin) return;
 
@@ -198,6 +197,7 @@ function renderPnlTab(fin) {
 
     if (row.code) {
       const amt = fin.accTotals[row.code] || 0;
+      // Strictly exclude all R 0.00 GL accounts from the Income Statement
       if (Math.abs(amt) < 0.005) return;
 
       if (pendingHeader) {
@@ -205,9 +205,9 @@ function renderPnlTab(fin) {
         pendingHeader = null;
       }
 
-      const cnt = fin.accCounts[row.code] || 0;
-      const isExpanded = expandedAccounts.has(row.code);
       const vendors = fin.accVendors[row.code] || [];
+      const cnt = vendors.length;
+      const isExpanded = expandedAccounts.has(row.code);
 
       let drilldownHtml = "";
       if (isExpanded && vendors.length > 0) {
@@ -244,6 +244,7 @@ function renderPnlTab(fin) {
         <td class="num" style="color:var(--qb-text-secondary);">${fmtPct(amt, fin.netTurnover)}</td>
       </tr>`;
     } else {
+      // Clear any empty section header that had zero active GL lines
       pendingHeader = null;
 
       const val = subValues[row.key] || 0;
@@ -272,6 +273,7 @@ function renderBridgeTable(fin) {
   const pilotAdj = fin.pilotActive
     ? (fin.pilotTurnover - fin.pilotCogs - (fin.pilotBaseRent || 0))
     : 0;
+  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + pilotAdj;
 
   const rows = [
     {
