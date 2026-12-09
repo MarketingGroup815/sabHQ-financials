@@ -1,5 +1,5 @@
 // ============================================================================
-// 2. LOCALSTORAGE STATE MANAGEMENT, PERIOD INFERENCE & MIGRATION
+// 2. LOCALSTORAGE STATE MANAGEMENT, PERIOD INFERENCE & NOVEMBER 2026+ COA GATE
 // ============================================================================
 const LS_KEYS = {
   RULES: "sabino_spur_2026_vendor_rules_v1",
@@ -10,6 +10,8 @@ const LS_KEYS = {
   MOM_OVERRIDES: "sabino_spur_2026_mom_overrides_v1"
 };
 
+const NEW_COA_EFFECTIVE_PERIOD = "2026-11";
+
 let customRules = {};
 let splitTemplates = {};
 let savedSnapshots = {};
@@ -19,6 +21,12 @@ let expandedAccounts = new Set();
 
 let activeSplitParentId = null;
 let splitDraftRows = [];
+
+function isNewCoaPeriod(period) {
+  const p = String(period || "").trim();
+  if (!/^\d{4}-\d{2}$/.test(p)) return true;
+  return p >= NEW_COA_EFFECTIVE_PERIOD;
+}
 
 function parseAmount(val) {
   if (typeof val === "number") return isFinite(val) ? val : 0;
@@ -53,7 +61,7 @@ function inferPeriodFromText(text, fallbackIso) {
     return `${yyyy}-${mm}`;
   }
   if (fallbackIso && /^\d{4}-\d{2}/.test(fallbackIso)) return fallbackIso.slice(0, 7);
-  return "2026-11";
+  return NEW_COA_EFFECTIVE_PERIOD;
 }
 
 function sanitizeReport(rep) {
@@ -64,6 +72,11 @@ function sanitizeReport(rep) {
   if (rep.pilotMode === undefined) rep.pilotMode = false;
   if (rep.pilotTurnoverExVat === undefined) rep.pilotTurnoverExVat = 0;
   if (rep.pilotCogsExVat === undefined) rep.pilotCogsExVat = 0;
+
+  // Enforce new 2026 COA rules strictly from November 2026 onwards (>= 2026-11)
+  if (!isNewCoaPeriod(rep.period)) {
+    return rep;
+  }
 
   rep.items.forEach(item => {
     item.code = migrateLegacyCode(item.code);
@@ -203,10 +216,11 @@ function findTemplateForVendor(vendorName) {
   return Object.values(splitTemplates).find(t => t && t.vendorKey && normKey(t.vendorKey) === key) || null;
 }
 
-function computeRowsFromTemplate(tpl, parentVendor, parentAmount) {
+function computeRowsFromTemplate(tpl, parentVendor, parentAmount, applyNewCoa = true) {
   const rows = tpl.rows || [];
   if (rows.length === 0) return [];
   const pAmt = Number(parentAmount || 0);
+  const resolveCode = (c) => (applyNewCoa ? migrateLegacyCode(c) : String(c || "").trim());
 
   if (tpl.mode === "PCT") {
     let running = 0;
@@ -219,14 +233,21 @@ function computeRowsFromTemplate(tpl, parentVendor, parentAmount) {
         running = Math.round((running + amt) * 100) / 100;
       }
       const desc = r.suffix ? `${parentVendor} — ${r.suffix}` : parentVendor;
-      return { vendor: desc, amount: amt, code: migrateLegacyCode(r.code) };
+      return { vendor: desc, amount: amt, code: resolveCode(r.code) };
     });
   } else {
-    return rows.map(r => {
+    const fixedLines = rows.map(r => {
       const amt = Math.round(Number(r.amount || 0) * 100) / 100;
       const desc = r.suffix ? `${parentVendor} — ${r.suffix}` : parentVendor;
-      return { vendor: desc, amount: amt, code: migrateLegacyCode(r.code) };
+      return { vendor: desc, amount: amt, code: resolveCode(r.code) };
     });
+    const fixedSum = Math.round(fixedLines.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+    const diff = Math.round((pAmt - fixedSum) * 100) / 100;
+    if (Math.abs(diff) > 0 && Math.abs(diff) <= 0.05 && fixedLines.length > 0) {
+      const lastIdx = fixedLines.length - 1;
+      fixedLines[lastIdx].amount = Math.round((fixedLines[lastIdx].amount + diff) * 100) / 100;
+    }
+    return fixedLines;
   }
 }
 
@@ -272,6 +293,10 @@ function classifyStatus(origSection, code, autoMatched, isVarianceRow) {
 function parse2DGridToReport(grid, reportName) {
   if (!grid || grid.length < 2) throw new Error("Uploaded file appears empty.");
 
+  const nowIso = new Date().toISOString();
+  const inferredPeriod = inferPeriodFromText(reportName, nowIso);
+  const applyNewCoa = isNewCoaPeriod(inferredPeriod);
+
   let headerRowIdx = 0;
   for (let r = 0; r < Math.min(10, grid.length); r++) {
     const rowStr = grid[r].map(c => String(c || "").trim().toLowerCase()).join("|");
@@ -311,11 +336,11 @@ function parse2DGridToReport(grid, reportName) {
       const rawValCell = row[sec.valCol];
       let numVal = NaN;
       if (typeof rawValCell === "number") {
-        numVal = rawValCell;
+        numVal = isFinite(rawValCell) ? rawValCell : NaN;
       } else if (rawValCell !== undefined && rawValCell !== null && String(rawValCell).trim() !== "") {
-        const cleanedNum = String(rawValCell).replace(/[^0-9.-]/g, "");
-        if (cleanedNum !== "" && !isNaN(Number(cleanedNum))) {
-          numVal = Number(cleanedNum);
+        const rawStr = String(rawValCell).trim();
+        if (/[0-9]/.test(rawStr)) {
+          numVal = parseAmount(rawStr);
         }
       }
 
@@ -343,23 +368,34 @@ function parse2DGridToReport(grid, reportName) {
       const boundTpl = findTemplateForVendor(item.vendor);
       if (boundTpl && boundTpl.autoApplyOnUpload && Array.isArray(boundTpl.rows) && boundTpl.rows.length > 0) {
         const baseId = `AUD-${String(seq++).padStart(3, "0")}`;
-        const splitLines = computeRowsFromTemplate(boundTpl, item.vendor, item.amount);
+        const splitLines = computeRowsFromTemplate(boundTpl, item.vendor, item.amount, applyNewCoa);
         const allocSum = Math.round(splitLines.reduce((s, r) => s + r.amount, 0) * 100) / 100;
         const rem = Math.round((item.amount - allocSum) * 100) / 100;
+
+        if (Math.abs(rem) >= 0.01) {
+          splitLines.push({
+            vendor: `${item.vendor} — Unallocated Split Remainder`,
+            amount: rem,
+            code: "7480"
+          });
+        }
 
         splitLines.forEach((sr, i) => {
           const suffix = String.fromCharCode(97 + i);
           const acc = ACCOUNT_MAP[sr.code];
+          const isRemainderLine = Math.abs(rem) >= 0.01 && i === splitLines.length - 1;
           extractedItems.push({
             id: `${baseId}${suffix}`,
             origSection: sec.name,
             csvRow: item.csvRow,
             vendor: sr.vendor,
             amount: sr.amount,
-            originalAmount: i === 0 ? Math.round((sr.amount + rem) * 100) / 100 : sr.amount,
+            originalAmount: sr.amount,
             code: sr.code,
-            note: `Auto-split via template "${boundTpl.name}" (Orig: ${fmtZar(item.amount)}) → ${sr.code} (${acc ? acc.name : sr.code})`,
-            autoMatched: true,
+            note: isRemainderLine
+              ? `Needs Review: Remainder from fixed split template "${boundTpl.name}" (Orig: ${fmtZar(item.amount)})`
+              : `Auto-split via template "${boundTpl.name}" (Orig: ${fmtZar(item.amount)}) → ${sr.code} (${acc ? acc.name : sr.code})`,
+            autoMatched: !isRemainderLine,
             isVarianceRow: false,
             isSplitChild: true
           });
@@ -399,13 +435,12 @@ function parse2DGridToReport(grid, reportName) {
     }
   });
 
-  const nowIso = new Date().toISOString();
   const prevPilotMode = activeReport ? Boolean(activeReport.pilotMode) : false;
 
   return {
     id: "rep_" + Date.now(),
     name: reportName,
-    period: inferPeriodFromText(reportName, nowIso),
+    period: inferredPeriod,
     savedAt: nowIso,
     pilotMode: prevPilotMode,
     pilotTurnoverExVat: 0,
@@ -416,7 +451,7 @@ function parse2DGridToReport(grid, reportName) {
 }
 
 // ============================================================================
-// 4. FINANCIAL COMPUTATION ENGINE (PILOT POS EX-VAT & 7% BASE RENT)
+// 4. FINANCIAL COMPUTATION ENGINE (NO VAT STRIPPING; PILOT EX-VAT + 7% RENT)
 // ============================================================================
 function isItemAmountEdited(item) {
   if (item.originalAmount === undefined) item.originalAmount = item.amount;
@@ -424,7 +459,8 @@ function isItemAmountEdited(item) {
 }
 
 function isItemSuppressedByPilot(rep, item) {
-  if (!rep || !rep.pilotMode) return false;
+  if (!rep || !rep.pilotMode || !item) return false;
+  if (item.manualOverride) return false;
   if (item.origSection === "Income") return true;
   if (item.origSection === "COGS" && item.code !== "7220") return true;
   if (item.code === "8010") return true;
@@ -433,10 +469,8 @@ function isItemSuppressedByPilot(rep, item) {
   return false;
 }
 
-function computeFinancialsForReport(rep, vatModeOverride) {
+function computeFinancialsForReport(rep) {
   if (!rep) return null;
-  const vatSelect = document.getElementById("vatModeSelect");
-  const vatMode = vatModeOverride || (vatSelect ? vatSelect.value : "INCL");
   const pilotActive = Boolean(rep.pilotMode);
   const pilotTurnover = Number(rep.pilotTurnoverExVat || 0);
   const pilotCogs = Number(rep.pilotCogsExVat || 0);
@@ -466,12 +500,20 @@ function computeFinancialsForReport(rep, vatModeOverride) {
   rep.items.forEach(item => {
     if (isItemAmountEdited(item)) editedCount++;
     const suppressed = isItemSuppressedByPilot(rep, item);
-    const status = suppressed
-      ? (item.code === "8010" ? "Excluded – Replaced by Pilot 7% Base Rent" : "Excluded – Replaced by Pilot POS")
-      : classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow);
+
+    let status;
+    if (suppressed) {
+      status = item.code === "8010"
+        ? "Excluded – Replaced by Pilot 7% Base Rent"
+        : "Excluded – Replaced by Pilot POS";
+    } else if (item.confirmedReview) {
+      status = item.code === "EXCLUDE" ? "Excluded (Manual)" : "Mapped (Confirmed)";
+    } else {
+      status = classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow);
+    }
     item._status = status;
 
-    if (!suppressed && (status.includes("Audit Flag") || status.includes("Needs Review"))) {
+    if (!suppressed && !item.confirmedReview && (status.includes("Audit Flag") || status.includes("Needs Review"))) {
       flaggedCount++;
     }
 
@@ -501,11 +543,8 @@ function computeFinancialsForReport(rep, vatModeOverride) {
       return;
     }
 
-    const acc = ACCOUNT_MAP[item.code];
-    let effectiveAmt = item.amount;
-    if (vatMode === "EXCL" && acc && acc.vatable) {
-      effectiveAmt = item.amount / 1.15;
-    }
+    // Never strip VAT from cashbook/report lines; only manual Pilot Turnover & COGS are Excl. VAT
+    const effectiveAmt = item.amount;
 
     if (item.code === "EXCLUDE") {
       if (item.origSection === "Income") excludedNetCashAdj += effectiveAmt;
@@ -525,7 +564,7 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     }
   });
 
-  // Inject Pilot POS Turnover (Excl. VAT), Cost of Sales (Excl. VAT) & 7.0% Base Store Rental (Excl. VAT)
+  // Inject manual Pilot POS Turnover (Excl. VAT), Cost of Sales (Excl. VAT) & 7.0% Base Store Rental
   if (pilotActive) {
     accTotals["4010"] += pilotTurnover;
     accCounts["4010"] += 1;
@@ -551,7 +590,7 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     accCounts["8010"] += 1;
     accVendors["8010"].unshift({
       id: "PILOT-RENT",
-      vendor: "Pilot POS Base Store Rental (7.0% of Excl. VAT Turnover)",
+      vendor: "Pilot POS Base Store Rental (7.0% of Pilot Turnover)",
       amount: pilotBaseRent,
       origSection: "Pilot POS",
       code: "8010"
@@ -596,12 +635,14 @@ function computeFinancialsForReport(rep, vatModeOverride) {
   const ebitda = controllableProfit - totalOccupancy;
   const totalBelow = sumSec("BELOW");
   const netProfitBeforeTax = ebitda - totalBelow;
+
   const bsVat = accTotals["BS-VAT"] || 0;
   const bsCap = accTotals["BS-CAP"] || 0;
+  const bsLoan = accTotals["BS-LOAN"] || 0;
   const bsExcl = accTotals["EXCLUDE"] || 0;
   const netCashSurplus = pilotActive
     ? (rawInflows - rawOutflows)
-    : (netProfitBeforeTax - bsVat - bsCap + excludedNetCashAdj);
+    : (netProfitBeforeTax - bsVat - bsCap - bsLoan + excludedNetCashAdj);
 
   const expectedRawIn = (rep.rawSectionTotals && rep.rawSectionTotals["Income"]) || 0;
   const expectedRawOut = ["COGS", "OPEX", "NonOPEX", "Labour", "Debit Orders"].reduce(
@@ -611,7 +652,6 @@ function computeFinancialsForReport(rep, vatModeOverride) {
   const reconDiff = Math.round(((rawInflows - expectedRawIn) - (rawOutflows - expectedRawOut)) * 100) / 100;
 
   return {
-    vatMode,
     pilotActive,
     pilotTurnover,
     pilotCogs,
@@ -635,6 +675,7 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     netProfitBeforeTax,
     bsVat,
     bsCap,
+    bsLoan,
     bsExcl,
     excludedNetCashAdj,
     netCashSurplus,
