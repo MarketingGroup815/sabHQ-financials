@@ -433,12 +433,48 @@ function isItemSuppressedByPilot(rep, item) {
   return false;
 }
 
-function isVisiblePnlCoaAccount(row) {
-  if (!row || !row.code) return false;
-  if (row.hidden || row.excludeFromPnl || row.excluded) return false;
-  if (row.sec === "BS" || row.code === "EXCLUDE" || row.code.startsWith("BS-")) return false;
-  if (typeof isPnlExcludedSection === "function" && isPnlExcludedSection(row)) return false;
-  return true;
+function getVisiblePnlSectionTotals(accTotals) {
+  const totals = { REV: 0, COGS: 0, LABOUR: 0, OPEX: 0, OCC: 0, BELOW: 0 };
+  const seenCodes = new Set();
+  let activeHeaderBlock = null;
+
+  COA.forEach(row => {
+    if (typeof isPnlExcludedSection === "function" && isPnlExcludedSection(row)) return;
+    if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return;
+    if (row.code === "EXCLUDE" || (row.code && row.code.startsWith("BS-"))) return;
+
+    if (row.type === "HEADER") {
+      const lbl = String(row.label || "").toUpperCase();
+      if (/BALANCE SHEET|EXCLUDED ITEMS/.test(lbl)) {
+        activeHeaderBlock = null;
+      } else if (/1\.\s*REVENUE|\(4000/.test(lbl)) {
+        activeHeaderBlock = "REV";
+      } else if (/2\.\s*COST OF SALES|\(5000/.test(lbl)) {
+        activeHeaderBlock = "COGS";
+      } else if (/3\.\s*LABOUR|\(6000/.test(lbl)) {
+        activeHeaderBlock = "LABOUR";
+      } else if (/4\.\s*CONTROLLABLE|\(7000/.test(lbl)) {
+        activeHeaderBlock = "OPEX";
+      } else if (/5\.\s*OCCUPANCY|\(8000/.test(lbl)) {
+        activeHeaderBlock = "OCC";
+      } else if (/6\.\s*BELOW|NON-OPERATING|\(8500/.test(lbl)) {
+        activeHeaderBlock = "BELOW";
+      } else {
+        activeHeaderBlock = null;
+      }
+      return;
+    }
+
+    if (row.code) {
+      if (!activeHeaderBlock || seenCodes.has(row.code)) return;
+      seenCodes.add(row.code);
+      totals[activeHeaderBlock] += Number(accTotals[row.code] || 0);
+    } else if (row.sec && totals[row.sec] !== undefined) {
+      activeHeaderBlock = null;
+    }
+  });
+
+  return totals;
 }
 
 function computeFinancialsForReport(rep, vatModeOverride) {
@@ -474,20 +510,9 @@ function computeFinancialsForReport(rep, vatModeOverride) {
   rep.items.forEach(item => {
     if (isItemAmountEdited(item)) editedCount++;
     const suppressed = isItemSuppressedByPilot(rep, item);
-    const acc = ACCOUNT_MAP[item.code];
-    const isHiddenPnlAcc = Boolean(
-      acc &&
-      acc.sec !== "BS" &&
-      item.code !== "EXCLUDE" &&
-      !item.code.startsWith("BS-") &&
-      !isVisiblePnlCoaAccount(acc)
-    );
-
     const status = suppressed
       ? (item.code === "8010" ? "Excluded – Replaced by Pilot 7% Base Rent" : "Excluded – Replaced by Pilot POS")
-      : (isHiddenPnlAcc
-        ? `Needs Review – Hidden GL Account (${item.code})`
-        : classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow));
+      : classifyStatus(item.origSection, item.code, item.autoMatched, item.isVarianceRow);
     item._status = status;
 
     if (!suppressed && (status.includes("Audit Flag") || status.includes("Needs Review"))) {
@@ -520,6 +545,7 @@ function computeFinancialsForReport(rep, vatModeOverride) {
       return;
     }
 
+    const acc = ACCOUNT_MAP[item.code];
     let effectiveAmt = item.amount;
     if (vatMode === "EXCL" && acc && acc.vatable) {
       effectiveAmt = item.amount / 1.15;
@@ -576,26 +602,17 @@ function computeFinancialsForReport(rep, vatModeOverride) {
     });
   }
 
-  // Sum strictly visible P&L accounts (deduplicated by GL code) so section subtotals match displayed rows 100%
-  const sumSec = (secName) => {
-    const seen = new Set();
-    return COA.filter(r => r.sec === secName && isVisiblePnlCoaAccount(r)).reduce((s, r) => {
-      if (seen.has(r.code)) return s;
-      seen.add(r.code);
-      return s + (accTotals[r.code] || 0);
-    }, 0);
-  };
-
-  const netTurnover = sumSec("REV");
-  const totalCogs = sumSec("COGS");
+  const secTotals = getVisiblePnlSectionTotals(accTotals);
+  const netTurnover = secTotals.REV;
+  const totalCogs = secTotals.COGS;
   const grossProfit = netTurnover - totalCogs;
-  const totalLabour = sumSec("LABOUR");
+  const totalLabour = secTotals.LABOUR;
   const primeCost = totalCogs + totalLabour;
-  const totalOpex = sumSec("OPEX");
+  const totalOpex = secTotals.OPEX;
   const controllableProfit = grossProfit - totalLabour - totalOpex;
-  const totalOccupancy = sumSec("OCC");
+  const totalOccupancy = secTotals.OCC;
   const ebitda = controllableProfit - totalOccupancy;
-  const totalBelow = sumSec("BELOW");
+  const totalBelow = secTotals.BELOW;
   const netProfitBeforeTax = ebitda - totalBelow;
   const bsVat = accTotals["BS-VAT"] || 0;
   const bsCap = accTotals["BS-CAP"] || 0;
