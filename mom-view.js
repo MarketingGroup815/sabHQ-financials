@@ -1,695 +1,938 @@
 // ============================================================================
-// 7. MONTH-OVER-MONTH (MoM) TRACKING ENGINE (OCT–FEB / MAR–SEP) & XLSX EXPORT
+// 7. MONTH-OVER-MONTH (FY MAR – FEB) ENGINE & SPUR PEGASUS EXCEL EXPORT
 // ============================================================================
+const MOM_MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+let selectedMomSlotYm = "";
+
+// Exact finalized Oct 2026 baseline matching Sabino_Canyon_Spur_Financial_FY2026_2027.xlsx
 const LOCKED_MOM_BASELINES = {
   "2026-10": {
-    period: "2026-10",
-    label: "Oct 2026 (Locked Pre-Nov COA)",
-    accounts: {
-      // Revenue (4000–4999) -> Net Turnover: R 1,539,320.70
-      "4010": 1428450.20,
-      "4020": 98420.50,
-      "4090": 12450.00,
-
-      // COGS (5000–5999) -> Total COGS: R 519,480.02 | GP: R 1,019,840.68
-      "5010": 368420.15,
-      "5020": 64120.30,
-      "5030": 28450.10,
-      "5040": 41289.47,
-      "5050": 17200.00,
-
-      // Labour (6000–6999) -> Total Labour: R 337,051.09 (incl. 5 pre-Nov COA accounts)
-      "6010": 58500.00,
-      "6020": 154280.40,
-      "6030": 59420.66,
-      "6040": 8450.00,
-      "6060": 4157.88,
-      "6070": 5000.00,
-      "6080": 16457.49,
-      "6090": 3054.13,
-      "6100": 905.53,
-      "6110": 18945.00,
-      "6210": 4120.00,
-      "6220": 3760.00,
-
-      // OPEX (7000–7999) -> Total OPEX: R 355,885.54 (incl. 7040 pre-Nov COA account)
-      "7010": 84662.64,
-      "7020": 67730.11,
-      "7030": 12450.00,
-      "7040": 400.00,
-      "7110": 18420.50,
-      "7210": 76420.80,
-      "7220": 22840.00,
-      "7230": 9450.25,
-      "7250": 4890.00,
-      "7310": 11240.60,
-      "7320": 3450.00,
-      "7330": 6850.00,
-      "7340": 14820.34,
-      "7410": 3120.00,
-      "7420": 4950.00,
-      "7430": 5800.00,
-      "7440": 1890.00,
-      "7460": 6500.30,
-
-      // Occupancy (8000–8499) -> Total Occupancy: R 120,385.54 (incl. 8060 pre-Nov COA account)
-      "8010": 98450.00,
-      "8030": 9420.28,
-      "8060": 6093.26,
-      "8110": 6422.00,
-
-      // Non-Operating (8500–8999) -> Total Below: R 2,721.01 | NPBT: R 203,797.50
-      "8520": 2721.01
+    label: "Locked Oct 2026 Baseline (FY 2026/2027 Sheet)",
+    accTotals: {
+      "4010": 1632746.83,
+      "5010": 612906.15,
+      "6010": 55120.22,
+      "6020": 224289.17,
+      "6040": 23000.00,
+      "6050": 5066.67,
+      "6110": 4157.88,
+      "6210": 5000.00,
+      "6220": 16457.49,
+      "6230": 3054.13,
+      "6240": 905.53,
+      "7010": 89333.52,
+      "7020": 71466.82,
+      "7030": 19169.26,
+      "7140": 400.00,
+      "7210": 82479.00,
+      "7220": 24527.10,
+      "7230": 10309.12,
+      "7310": 2000.00,
+      "7340": 7990.38,
+      "7350": 2997.45,
+      "7410": 9695.89,
+      "7420": 11257.00,
+      "7430": 5000.00,
+      "7460": 674.00,
+      "7470": 7520.25,
+      "7480": 10618.75,
+      "7490": 447.00,
+      "8010": 114292.28,
+      "8110": 6093.26,
+      "8510": 2721.01
     },
-    subtotals: {
-      NET_TURNOVER: 1539320.70,
-      TOTAL_COGS: 519480.02,
-      GROSS_PROFIT: 1019840.68,
-      TOTAL_LABOUR: 337051.09,
-      PRIME_COST: 856531.11,
-      TOTAL_OPEX: 355885.54,
-      CONTROLLABLE_PROFIT: 326904.05,
-      TOTAL_OCCUPANCY: 120385.54,
-      EBITDA: 206518.51,
-      TOTAL_BELOW: 2721.01,
-      NET_PROFIT: 203797.50
-    }
+    netTurnover: 1632746.83,
+    totalCogs: 612906.15,
+    grossProfit: 1019840.68,
+    totalLabour: 337051.09,
+    primeCost: 949957.24,
+    totalOpex: 355885.54,
+    controllableProfit: 326904.05,
+    totalOccupancy: 120385.54,
+    ebitda: 206518.51,
+    totalBelow: 2721.01,
+    netProfitBeforeTax: 203797.50,
+    netCashSurplus: 203797.50
   }
 };
 
-// Pre-November 2026 COA accounts retained strictly for Oct 2026 baseline rendering & Excel =SUM() parity
-const LEGACY_MOM_ACCOUNTS_BY_AFTER_CODE = {
-  "6050": [
-    { code: "6060", name: "Pre-Nov 2026 Labour Account (6060)", sec: "LABOUR", group: "Labour (Oct Legacy)", isLegacyOct: true },
-    { code: "6070", name: "Pre-Nov 2026 Labour Account (6070)", sec: "LABOUR", group: "Labour (Oct Legacy)", isLegacyOct: true },
-    { code: "6080", name: "Pre-Nov 2026 Labour Account (6080)", sec: "LABOUR", group: "Labour (Oct Legacy)", isLegacyOct: true },
-    { code: "6090", name: "Pre-Nov 2026 Labour Account (6090)", sec: "LABOUR", group: "Labour (Oct Legacy)", isLegacyOct: true },
-    { code: "6100", name: "Pre-Nov 2026 Labour Account (6100)", sec: "LABOUR", group: "Labour (Oct Legacy)", isLegacyOct: true }
-  ],
-  "7030": [
-    { code: "7040", name: "Pre-Nov 2026 OPEX Account (7040)", sec: "OPEX", group: "Operating Expenses (Oct Legacy)", isLegacyOct: true }
-  ],
-  "8050": [
-    { code: "8060", name: "Pre-Nov 2026 Occupancy Account (8060)", sec: "OCC", group: "Occupancy (Oct Legacy)", isLegacyOct: true }
-  ]
-};
-
-function buildMomRowSequence() {
-  const seq = [];
-  COA.forEach(row => {
-    if (typeof isPnlExcludedSection === "function" && isPnlExcludedSection(row)) return;
-    if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return;
-    if (row.code === "EXCLUDE" || (row.code && row.code.startsWith("BS-"))) return;
-    if (row.type === "HEADER" && /BALANCE SHEET|EXCLUDED ITEMS/i.test(row.label || "")) return;
-
-    seq.push(row);
-    if (row.code && LEGACY_MOM_ACCOUNTS_BY_AFTER_CODE[row.code]) {
-      LEGACY_MOM_ACCOUNTS_BY_AFTER_CODE[row.code].forEach(legRow => seq.push(legRow));
-    }
-  });
-  return seq;
-}
-
-function getMomCycleSlots() {
-  const cycleVal = document.getElementById("momCycleSelect")?.value || "OCT_FEB";
-  const yearVal = Number(document.getElementById("momStartYearSelect")?.value || 2026);
-  const nextYear = yearVal + 1;
-
-  if (cycleVal === "MAR_SEP") {
-    return [
-      { period: `${yearVal}-03`, label: `Mar ${yearVal}`, shortLabel: `Mar ${String(yearVal).slice(-2)}` },
-      { period: `${yearVal}-04`, label: `Apr ${yearVal}`, shortLabel: `Apr ${String(yearVal).slice(-2)}` },
-      { period: `${yearVal}-05`, label: `May ${yearVal}`, shortLabel: `May ${String(yearVal).slice(-2)}` },
-      { period: `${yearVal}-06`, label: `Jun ${yearVal}`, shortLabel: `Jun ${String(yearVal).slice(-2)}` },
-      { period: `${yearVal}-07`, label: `Jul ${yearVal}`, shortLabel: `Jul ${String(yearVal).slice(-2)}` },
-      { period: `${yearVal}-08`, label: `Aug ${yearVal}`, shortLabel: `Aug ${String(yearVal).slice(-2)}` },
-      { period: `${yearVal}-09`, label: `Sep ${yearVal}`, shortLabel: `Sep ${String(yearVal).slice(-2)}` }
-    ];
+function getMomDisplayLabel(row) {
+  if (!row) return "";
+  if (row.type === "HEADER") {
+    const clean = typeof stripCategoryCodeRange === "function"
+      ? stripCategoryCodeRange(row.label)
+      : String(row.label || "").replace(/\s*\(\d{4}\s*[–-]\s*\d{4}\)\s*$/g, "").trim();
+    if (/^6\./.test(clean)) return "6. BELOW-THE-LINE ITEMS";
+    return clean;
   }
-
-  return [
-    { period: `${yearVal}-10`, label: `Oct ${yearVal}`, shortLabel: `Oct ${String(yearVal).slice(-2)}` },
-    { period: `${yearVal}-11`, label: `Nov ${yearVal}`, shortLabel: `Nov ${String(yearVal).slice(-2)}` },
-    { period: `${yearVal}-12`, label: `Dec ${yearVal}`, shortLabel: `Dec ${String(yearVal).slice(-2)}` },
-    { period: `${nextYear}-01`, label: `Jan ${nextYear}`, shortLabel: `Jan ${String(nextYear).slice(-2)}` },
-    { period: `${nextYear}-02`, label: `Feb ${nextYear}`, shortLabel: `Feb ${String(nextYear).slice(-2)}` }
-  ];
+  if (!row.code) {
+    const keyLabels = {
+      CONTROLLABLE_PROFIT: "CONTROLLABLE OPERATING PROFIT",
+      EBITDA: "EBITDA (STORE OPERATING CASH FLOW)",
+      TOTAL_BELOW: "TOTAL DEPRECIATION, AMORTISATION & INTEREST",
+      NET_PROFIT: "NET PROFIT / (LOSS) BEFORE TAX (P&L)"
+    };
+    return keyLabels[row.key] || row.label;
+  }
+  return row.name;
 }
 
-function buildBaselineFin(baselineObj) {
+function injectMomStickyStyles() {
+  if (document.getElementById("momStickyFreezeStyles")) return;
+  const style = document.createElement("style");
+  style.id = "momStickyFreezeStyles";
+  style.textContent = `
+    #momTableHead th:first-child {
+      position: sticky !important;
+      left: 0 !important;
+      z-index: 5 !important;
+      background: #f1f5f9 !important;
+      box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.16);
+    }
+    #momTableBody td:first-child {
+      position: sticky !important;
+      left: 0 !important;
+      z-index: 3 !important;
+      background: #ffffff !important;
+      box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.12);
+    }
+    #momTableBody tr:nth-child(even) td:first-child {
+      background: #f8fafc !important;
+    }
+    #momTableBody tr.subtotal-row td:first-child {
+      background: #eef2f6 !important;
+    }
+    #momTableBody tr.kpi-row td:first-child {
+      background: #fef3c7 !important;
+    }
+    #momTableBody tr.food-cost-row td,
+    #momTableBody tr.food-cost-row td:first-child {
+      background: #fdeada !important;
+      color: #78350f !important;
+      font-weight: 800 !important;
+    }
+    #momTableBody tr.final-row td:first-child {
+      background: #dcfce7 !important;
+    }
+    #momTableBody tr.sec-header td {
+      background: #e2e8f0 !important;
+    }
+    #momTableBody tr.sec-header td .mom-sticky-sec-label {
+      position: sticky;
+      left: 12px;
+      display: inline-block;
+      z-index: 3;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function buildBaselineFin(ym) {
+  const b = LOCKED_MOM_BASELINES[ym];
+  if (!b) return null;
   const accTotals = {};
-  const accCounts = {};
-  const rowSeq = buildMomRowSequence();
+  COA.forEach(row => {
+    if (row.code) accTotals[row.code] = Number(b.accTotals[row.code] || 0);
+  });
+  return {
+    pilotActive: true,
+    accTotals,
+    netTurnover: b.netTurnover,
+    totalCogs: b.totalCogs,
+    grossProfit: b.grossProfit,
+    totalLabour: b.totalLabour,
+    primeCost: b.primeCost,
+    totalOpex: b.totalOpex,
+    controllableProfit: b.controllableProfit,
+    totalOccupancy: b.totalOccupancy,
+    ebitda: b.ebitda,
+    totalBelow: b.totalBelow,
+    netProfitBeforeTax: b.netProfitBeforeTax,
+    netCashSurplus: b.netCashSurplus
+  };
+}
 
-  rowSeq.forEach(r => {
-    if (r.code) {
-      const val = Number((baselineObj.accounts && baselineObj.accounts[r.code]) || 0);
-      accTotals[r.code] = val;
-      accCounts[r.code] = Math.abs(val) >= 0.005 ? 1 : 0;
+function formatShortYm(ym) {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || "";
+  const [yyyy, mm] = ym.split("-");
+  const mIdx = Number(mm) - 1;
+  return `${MOM_MONTH_NAMES[mIdx] || mm} ${yyyy.slice(2)}`;
+}
+window.formatYmShort = formatShortYm;
+
+function getFyStartYearForYm(ym) {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) {
+    const now = new Date();
+    return now.getMonth() >= 2 ? now.getFullYear() : now.getFullYear() - 1;
+  }
+  const [yyyy, mm] = ym.split("-").map(Number);
+  return mm >= 3 ? yyyy : yyyy - 1;
+}
+
+function buildFyDefinition(startYear) {
+  const months = [];
+  for (let i = 0; i < 12; i++) {
+    const m = ((2 + i) % 12) + 1;
+    const y = startYear + (2 + i >= 12 ? 1 : 0);
+    months.push(`${y}-${String(m).padStart(2, "0")}`);
+  }
+  return {
+    startYear,
+    value: String(startYear),
+    label: `FY ${startYear}/${startYear + 1} (Mar ${startYear} – Feb ${startYear + 1})`,
+    months
+  };
+}
+
+function ensureMomFyOptions() {
+  const sel = document.getElementById("momFySelect");
+  const years = new Set();
+  if (activeReport && activeReport.period) years.add(getFyStartYearForYm(activeReport.period));
+  Object.values(savedSnapshots || {}).forEach(s => {
+    if (s && s.period) years.add(getFyStartYearForYm(s.period));
+  });
+  Object.keys(momSlotOverrides || {}).forEach(ym => {
+    years.add(getFyStartYearForYm(ym));
+  });
+  Object.keys(LOCKED_MOM_BASELINES).forEach(ym => {
+    years.add(getFyStartYearForYm(ym));
+  });
+  if (years.size === 0) years.add(getFyStartYearForYm(""));
+
+  const sortedYears = Array.from(years).sort((a, b) => b - a);
+  const currentVal = sel ? sel.value : "";
+
+  if (sel) {
+    sel.innerHTML = sortedYears
+      .map(y => {
+        const def = buildFyDefinition(y);
+        return `<option value="${def.value}">${escapeHtml(def.label)}</option>`;
+      })
+      .join("");
+    if (currentVal && sortedYears.includes(Number(currentVal))) {
+      sel.value = currentVal;
+    } else if (activeReport && activeReport.period) {
+      sel.value = String(getFyStartYearForYm(activeReport.period));
+    }
+  }
+
+  const chosenYear = sel && sel.value ? Number(sel.value) : sortedYears[0];
+  return buildFyDefinition(chosenYear);
+}
+
+function computeFinForSpecificReport(rep) {
+  if (!rep) return null;
+  if (typeof computeFinancialsForReport === "function") {
+    return computeFinancialsForReport(rep);
+  }
+  const prevReport = activeReport;
+  try {
+    activeReport = rep;
+    return computeFinancials();
+  } finally {
+    activeReport = prevReport;
+  }
+}
+
+function buildMomColumns(fyDef) {
+  const monthFins = {};
+  const snapList = Object.values(savedSnapshots || {});
+
+  fyDef.months.forEach(ym => {
+    let chosenRep = null;
+    let sourceLabel = "";
+    const overrideId = (momSlotOverrides || {})[ym];
+
+    if (overrideId === "__NONE__") {
+      chosenRep = null;
+    } else if (overrideId === "__ACTIVE__" && activeReport) {
+      chosenRep = activeReport;
+      sourceLabel = activeReport.name;
+    } else if (overrideId && savedSnapshots[overrideId]) {
+      chosenRep = savedSnapshots[overrideId];
+      sourceLabel = chosenRep.name;
+    } else if (LOCKED_MOM_BASELINES[ym]) {
+      const baseFin = buildBaselineFin(ym);
+      if (baseFin) {
+        monthFins[ym] = {
+          report: null,
+          fin: baseFin,
+          sourceLabel: LOCKED_MOM_BASELINES[ym].label
+        };
+      }
+      return;
+    } else if (activeReport && activeReport.period === ym) {
+      chosenRep = activeReport;
+      sourceLabel = activeReport.name;
+    } else {
+      const match = snapList.find(s => s && s.period === ym);
+      if (match) {
+        chosenRep = match;
+        sourceLabel = match.name;
+      }
+    }
+
+    if (chosenRep) {
+      const sanitized = sanitizeReport(JSON.parse(JSON.stringify(chosenRep)));
+      const fin = computeFinForSpecificReport(sanitized);
+      if (fin) {
+        monthFins[ym] = { report: sanitized, fin, sourceLabel };
+      }
     }
   });
 
-  const sumBySec = (sec) =>
-    rowSeq.filter(r => r.code && r.sec === sec).reduce((s, r) => s + (accTotals[r.code] || 0), 0);
-
-  const sub = baselineObj.subtotals || {};
-  const netTurnover = sub.NET_TURNOVER !== undefined ? sub.NET_TURNOVER : sumBySec("REV");
-  const totalCogs = sub.TOTAL_COGS !== undefined ? sub.TOTAL_COGS : sumBySec("COGS");
-  const grossProfit = sub.GROSS_PROFIT !== undefined ? sub.GROSS_PROFIT : (netTurnover - totalCogs);
-  const totalLabour = sub.TOTAL_LABOUR !== undefined ? sub.TOTAL_LABOUR : sumBySec("LABOUR");
-  const primeCost = sub.PRIME_COST !== undefined ? sub.PRIME_COST : (totalCogs + totalLabour);
-  const totalOpex = sub.TOTAL_OPEX !== undefined ? sub.TOTAL_OPEX : sumBySec("OPEX");
-  const controllableProfit = sub.CONTROLLABLE_PROFIT !== undefined ? sub.CONTROLLABLE_PROFIT : (grossProfit - totalLabour - totalOpex);
-  const totalOccupancy = sub.TOTAL_OCCUPANCY !== undefined ? sub.TOTAL_OCCUPANCY : sumBySec("OCC");
-  const ebitda = sub.EBITDA !== undefined ? sub.EBITDA : (controllableProfit - totalOccupancy);
-  const totalBelow = sub.TOTAL_BELOW !== undefined ? sub.TOTAL_BELOW : sumBySec("BELOW");
-  const netProfitBeforeTax = sub.NET_PROFIT !== undefined ? sub.NET_PROFIT : (ebitda - totalBelow);
-
-  return {
-    pilotActive: false,
-    accTotals,
-    accCounts,
-    netTurnover,
-    totalCogs,
-    grossProfit,
-    totalLabour,
-    primeCost,
-    totalOpex,
-    controllableProfit,
-    totalOccupancy,
-    ebitda,
-    totalBelow,
-    netProfitBeforeTax
-  };
-}
-
-function resolveMomColumnData(period) {
-  // 1. Check explicit user slot override
-  const overrideId = momSlotOverrides && momSlotOverrides[period];
-  if (overrideId) {
-    if (overrideId === "__LOCKED__" && LOCKED_MOM_BASELINES[period]) {
-      return {
-        period,
-        sourceType: "LOCKED",
-        sourceLabel: LOCKED_MOM_BASELINES[period].label,
-        selectedId: "__LOCKED__",
-        hasData: true,
-        fin: buildBaselineFin(LOCKED_MOM_BASELINES[period])
-      };
-    }
-    if (overrideId === "__EMPTY__") {
-      return { period, sourceType: "EMPTY", sourceLabel: "Not Loaded", selectedId: "__EMPTY__", hasData: false, fin: null };
-    }
-    if (savedSnapshots[overrideId]) {
-      const snap = savedSnapshots[overrideId];
-      const repToUse = (activeReport && activeReport.id === snap.id) ? activeReport : snap;
-      return {
-        period,
-        sourceType: "SNAPSHOT",
-        sourceLabel: repToUse.name,
-        selectedId: snap.id,
-        hasData: true,
-        fin: computeFinancialsForReport(repToUse)
-      };
-    }
-  }
-
-  // 2. Active working draft matching this period
-  if (activeReport && activeReport.period === period) {
-    return {
-      period,
-      sourceType: "ACTIVE",
-      sourceLabel: `${activeReport.name} (Active)`,
-      selectedId: activeReport.id || "__ACTIVE__",
-      hasData: true,
-      fin: computeFinancialsForReport(activeReport)
-    };
-  }
-
-  // 3. Saved snapshot matching this period
-  const matchingSnaps = Object.values(savedSnapshots)
-    .filter(s => s && s.period === period)
-    .sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
-  if (matchingSnaps.length > 0) {
-    const snap = matchingSnaps[0];
-    return {
-      period,
-      sourceType: "SNAPSHOT",
-      sourceLabel: snap.name,
-      selectedId: snap.id,
-      hasData: true,
-      fin: computeFinancialsForReport(snap)
-    };
-  }
-
-  // 4. Locked historical baseline (e.g. Oct 2026)
-  if (LOCKED_MOM_BASELINES[period]) {
-    return {
-      period,
-      sourceType: "LOCKED",
-      sourceLabel: LOCKED_MOM_BASELINES[period].label,
-      selectedId: "__LOCKED__",
-      hasData: true,
-      fin: buildBaselineFin(LOCKED_MOM_BASELINES[period])
-    };
-  }
-
-  // 5. Empty month slot
-  return {
-    period,
-    sourceType: "EMPTY",
-    sourceLabel: "No Report",
-    selectedId: "__EMPTY__",
-    hasData: false,
-    fin: null
-  };
-}
-
-window.onChangeMomSlotSource = function(period, chosenId) {
-  if (!momSlotOverrides) momSlotOverrides = {};
-  if (!chosenId || chosenId === "__AUTO__") {
-    delete momSlotOverrides[period];
-  } else {
-    momSlotOverrides[period] = chosenId;
-  }
-  persistMomOverrides();
-  renderMomTab();
-};
-
-function renderMomSlotSelectors(slots, resolvedCols) {
-  const container = document.getElementById("momSlotSelectors");
-  if (!container) return;
-
-  const allSnaps = Object.values(savedSnapshots).sort((a, b) =>
-    String(b.period || "").localeCompare(String(a.period || ""))
-  );
-
-  container.innerHTML = slots.map((slot, idx) => {
-    const col = resolvedCols[idx];
-    const currentOverride = momSlotOverrides[slot.period] || "__AUTO__";
-
-    let opts = `<option value="__AUTO__" ${currentOverride === "__AUTO__" ? "selected" : ""}>Auto (${escapeHtml(col.sourceLabel)})</option>`;
-    if (LOCKED_MOM_BASELINES[slot.period]) {
-      opts += `<option value="__LOCKED__" ${currentOverride === "__LOCKED__" ? "selected" : ""}>${escapeHtml(LOCKED_MOM_BASELINES[slot.period].label)}</option>`;
-    }
-    allSnaps.forEach(s => {
-      const pTag = s.period ? `[${s.period}] ` : "";
-      opts += `<option value="${escapeAttr(s.id)}" ${currentOverride === s.id ? "selected" : ""}>${escapeHtml(pTag + s.name)}</option>`;
+  const cols = [];
+  fyDef.months.forEach((ym, idx) => {
+    cols.push({
+      type: "MONTH",
+      ym,
+      label: formatShortYm(ym),
+      entry: monthFins[ym] || null
     });
-    opts += `<option value="__EMPTY__" ${currentOverride === "__EMPTY__" ? "selected" : ""}>-- Leave Blank --</option>`;
+    if (idx > 0) {
+      const prevYm = fyDef.months[idx - 1];
+      cols.push({
+        type: "VAR",
+        label: `${formatShortYm(ym)} vs ${formatShortYm(prevYm)}`,
+        currEntry: monthFins[ym] || null,
+        prevEntry: monthFins[prevYm] || null
+      });
+    }
+  });
 
-    const badgeCls = col.sourceType === "LOCKED"
-      ? "badge-blue"
-      : (col.hasData ? "badge-green" : "badge-gray");
-
-    return `<div style="display:flex; flex-direction:column; gap:4px; min-width:170px; background:#f8fafc; border:1px solid var(--qb-border); border-radius:6px; padding:7px 9px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-        <strong style="font-size:12px; color:var(--qb-text);">${escapeHtml(slot.label)}</strong>
-        <span class="badge ${badgeCls}" style="font-size:10px; padding:1px 6px;">${col.sourceType}</span>
-      </div>
-      <select style="font-size:11.5px; padding:4px 6px;" onchange="onChangeMomSlotSource('${escapeAttr(slot.period)}', this.value)">
-        ${opts}
-      </select>
-    </div>`;
-  }).join("");
+  return { cols, monthFins };
 }
 
-function getMomSubtotalMap(fin) {
-  if (!fin) return {};
-  return {
-    NET_TURNOVER: fin.netTurnover || 0,
-    TOTAL_COGS: fin.totalCogs || 0,
-    GROSS_PROFIT: fin.grossProfit || 0,
-    TOTAL_LABOUR: fin.totalLabour || 0,
-    PRIME_COST: fin.primeCost || 0,
-    TOTAL_OPEX: fin.totalOpex || 0,
-    CONTROLLABLE_PROFIT: fin.controllableProfit || 0,
-    TOTAL_OCCUPANCY: fin.totalOccupancy || 0,
-    EBITDA: fin.ebitda || 0,
-    TOTAL_BELOW: fin.totalBelow || 0,
-    NET_PROFIT: fin.netProfitBeforeTax || 0
+function getMetricValueFromFin(fin, row) {
+  if (!fin || !row) return 0;
+  if (row.code) return Number(fin.accTotals[row.code] || 0);
+  const map = {
+    NET_TURNOVER: fin.netTurnover,
+    TOTAL_COGS: fin.totalCogs,
+    GROSS_PROFIT: fin.grossProfit,
+    TOTAL_LABOUR: fin.totalLabour,
+    PRIME_COST: fin.primeCost,
+    TOTAL_OPEX: fin.totalOpex,
+    CONTROLLABLE_PROFIT: fin.controllableProfit,
+    TOTAL_OCCUPANCY: fin.totalOccupancy,
+    EBITDA: fin.ebitda,
+    TOTAL_BELOW: fin.totalBelow,
+    NET_PROFIT: fin.netProfitBeforeTax,
+    NET_CASH: fin.netCashSurplus
   };
+  return Number(map[row.key] || 0);
+}
+
+function isMomExcludedSection(row) {
+  if (!row) return false;
+  if (typeof isNonPnlSectionRow === "function" && isNonPnlSectionRow(row)) return true;
+  if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return true;
+  if (row.code === "EXCLUDE" || (row.code && row.code.startsWith("BS-"))) return true;
+  if (row.type === "HEADER" && /BALANCE SHEET|EXCLUDED ITEMS/i.test(row.label || "")) return true;
+  return false;
+}
+
+function ensureMomSlotsContainer() {
+  let slotContainer = document.getElementById("momSlotsGrid") || document.getElementById("momSlotAssignment");
+  if (!slotContainer) {
+    const momPanel = document.getElementById("tab-mom");
+    const tableWrap = momPanel ? momPanel.querySelector(".table-wrap") : null;
+    if (tableWrap && tableWrap.parentNode) {
+      slotContainer = document.createElement("div");
+      slotContainer.id = "momSlotsGrid";
+      tableWrap.parentNode.insertBefore(slotContainer, tableWrap);
+    }
+  }
+  return slotContainer;
 }
 
 function renderMomTab() {
+  injectMomStickyStyles();
+  const fyDef = ensureMomFyOptions();
+  const { cols, monthFins } = buildMomColumns(fyDef);
+  const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
+  const showPct = Boolean((document.getElementById("chkMomShowPct") || {}).checked);
+
+  const slotContainer = ensureMomSlotsContainer();
+  if (slotContainer) {
+    slotContainer.style.display = "flex";
+    slotContainer.style.flexWrap = "wrap";
+    slotContainer.style.alignItems = "center";
+    slotContainer.style.gap = "10px";
+    slotContainer.style.background = "#f8fafc";
+    slotContainer.style.border = "1px solid #d4d7dc";
+    slotContainer.style.borderRadius = "6px";
+    slotContainer.style.padding = "8px 12px";
+    slotContainer.style.marginBottom = "12px";
+
+    if (!selectedMomSlotYm || !fyDef.months.includes(selectedMomSlotYm)) {
+      if (activeReport && activeReport.period && fyDef.months.includes(activeReport.period)) {
+        selectedMomSlotYm = activeReport.period;
+      } else {
+        const loadedList = fyDef.months.filter(m => Boolean(monthFins[m]));
+        selectedMomSlotYm = loadedList.length ? loadedList[loadedList.length - 1] : fyDef.months[0];
+      }
+    }
+
+    const monthOpts = fyDef.months.map(ym => {
+      const statusText = monthFins[ym] ? "Loaded" : "Empty";
+      return `<option value="${ym}" ${ym === selectedMomSlotYm ? "selected" : ""}>${escapeHtml(formatShortYm(ym))} (${statusText})</option>`;
+    }).join("");
+
+    const activeEntry = monthFins[selectedMomSlotYm];
+    const curOverride = (momSlotOverrides || {})[selectedMomSlotYm] || "";
+    const snapOptions = Object.values(savedSnapshots || {});
+
+    let reportOpts = `<option value="">Auto-Match (${activeEntry ? escapeHtml(activeEntry.sourceLabel) : "Empty"})</option>`;
+    if (activeReport) {
+      reportOpts += `<option value="__ACTIVE__" ${curOverride === "__ACTIVE__" ? "selected" : ""}>Active: ${escapeHtml(activeReport.name)}</option>`;
+    }
+    snapOptions.forEach(s => {
+      reportOpts += `<option value="${escapeHtml(s.id)}" ${curOverride === s.id ? "selected" : ""}>${escapeHtml(s.name)}</option>`;
+    });
+    reportOpts += `<option value="__NONE__" ${curOverride === "__NONE__" ? "selected" : ""}>— Leave Empty —</option>`;
+
+    const loadedMonths = fyDef.months.filter(m => Boolean(monthFins[m])).map(formatShortYm);
+    const loadedSummary = loadedMonths.length
+      ? `Loaded (${loadedMonths.length}/12): ${loadedMonths.join(", ")}`
+      : "Loaded (0/12): None";
+
+    slotContainer.innerHTML = `
+      <span style="font-size:11.5px; font-weight:700; color:var(--qb-text-muted); text-transform:uppercase; letter-spacing:0.4px;">Month Slot:</span>
+      <select id="momSlotMonthSelect" style="font-size:12px; padding:4px 8px; min-width:155px;">${monthOpts}</select>
+      <span style="font-size:11.5px; font-weight:700; color:var(--qb-text-muted); text-transform:uppercase; letter-spacing:0.4px;">Assigned Report:</span>
+      <select id="momSlotReportSelect" style="font-size:12px; padding:4px 8px; min-width:240px; max-width:340px;">${reportOpts}</select>
+      <span class="badge ${loadedMonths.length ? "badge-green" : "badge-gray"}" style="margin-left:auto; font-size:11px; padding:3px 9px;">${escapeHtml(loadedSummary)}</span>
+    `;
+
+    const monthSel = document.getElementById("momSlotMonthSelect");
+    const reportSel = document.getElementById("momSlotReportSelect");
+
+    if (monthSel) {
+      monthSel.addEventListener("change", (e) => {
+        selectedMomSlotYm = e.target.value;
+        renderMomTab();
+      });
+    }
+    if (reportSel) {
+      reportSel.addEventListener("change", (e) => {
+        const val = e.target.value;
+        if (!val) delete momSlotOverrides[selectedMomSlotYm];
+        else momSlotOverrides[selectedMomSlotYm] = val;
+        if (typeof persistMomOverrides === "function") persistMomOverrides();
+        renderMomTab();
+      });
+    }
+  }
+
   const thead = document.getElementById("momTableHead");
   const tbody = document.getElementById("momTableBody");
   if (!thead || !tbody) return;
 
-  const slots = getMomCycleSlots();
-  const resolvedCols = slots.map(s => resolveMomColumnData(s.period));
-  renderMomSlotSelectors(slots, resolvedCols);
-
-  const populatedIndices = [];
-  resolvedCols.forEach((c, i) => {
-    if (c.hasData && c.fin) populatedIndices.push(i);
+  let thHtml = `<tr><th style="min-width:270px; max-width:270px;">2026 Spur Account / Category</th>`;
+  cols.forEach(c => {
+    thHtml += `<th class="num">${escapeHtml(c.label)}</th>`;
   });
+  thHtml += `<th class="num">FY YTD</th></tr>`;
+  thead.innerHTML = thHtml;
 
-  const hasVarianceCols = populatedIndices.length >= 2;
-  const latestIdx = hasVarianceCols ? populatedIndices[populatedIndices.length - 1] : -1;
-  const prevIdx = hasVarianceCols ? populatedIndices[populatedIndices.length - 2] : -1;
-
-  const stripEl = document.getElementById("momSummaryStrip");
-  if (stripEl) {
-    if (hasVarianceCols) {
-      stripEl.textContent = `Comparing ${slots[latestIdx].label} vs ${slots[prevIdx].label} (${populatedIndices.length} active months in cycle)`;
-    } else if (populatedIndices.length === 1) {
-      stripEl.textContent = `${slots[populatedIndices[0]].label} loaded — save or select a second month to view MoM R & % variance`;
-    } else {
-      stripEl.textContent = `No months loaded in selected cycle`;
-    }
-  }
-
-  // Build sticky header
-  let headHtml = `<tr>
-    <th class="mom-sticky-1" style="min-width:255px;">2026 Spur USAR Account</th>
-    <th class="mom-sticky-2" style="min-width:74px;">GL Code</th>`;
-
-  slots.forEach((slot, idx) => {
-    const col = resolvedCols[idx];
-    const tag = col.sourceType === "LOCKED" ? " (Locked)" : (col.hasData ? "" : " (Empty)");
-    headHtml += `<th class="num" style="min-width:122px;">${escapeHtml(slot.shortLabel)} ZAR${tag}</th>
-      <th class="num" style="min-width:68px; color:var(--qb-text-muted);">%</th>`;
-  });
-
-  if (hasVarianceCols) {
-    headHtml += `<th class="num" style="min-width:124px; background:#eef2ff;">Var (${escapeHtml(slots[latestIdx].shortLabel)} vs ${escapeHtml(slots[prevIdx].shortLabel)})</th>
-      <th class="num" style="min-width:74px; background:#eef2ff;">Var %</th>`;
-  }
-  headHtml += `</tr>`;
-  thead.innerHTML = headHtml;
-
-  const totalColSpan = 2 + slots.length * 2 + (hasVarianceCols ? 2 : 0);
-  const rowSeq = buildMomRowSequence();
-  const colSubtotals = resolvedCols.map(c => getMomSubtotalMap(c.fin));
-
-  let bodyHtml = "";
+  let tbHtml = "";
   let pendingHeader = null;
 
-  rowSeq.forEach(row => {
+  COA.forEach(row => {
+    if (isMomExcludedSection(row)) return;
+
     if (row.type === "HEADER") {
-      pendingHeader = row;
+      pendingHeader = detailMode === "SUMMARY" ? null : row;
       return;
     }
 
     if (row.code) {
-      const vals = resolvedCols.map(c => (c.hasData && c.fin ? Number(c.fin.accTotals[row.code] || 0) : 0));
-      const allZero = vals.every(v => Math.abs(v) < 0.005);
-      if (allZero) return;
+      if (detailMode === "SUMMARY") return;
+
+      const anyNonZero = fyDef.months.some(ym => {
+        const e = monthFins[ym];
+        return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
+      });
+      if (!anyNonZero) return;
 
       if (pendingHeader) {
-        bodyHtml += `<tr class="sec-header"><td class="mom-sticky-1">${escapeHtml(pendingHeader.label)}</td><td class="mom-sticky-2"></td><td colspan="${totalColSpan - 2}"></td></tr>`;
+        tbHtml += `<tr class="sec-header"><td colspan="${cols.length + 2}"><span class="mom-sticky-sec-label">${escapeHtml(getMomDisplayLabel(pendingHeader))}</span></td></tr>`;
         pendingHeader = null;
       }
-
-      const legacyBadge = row.isLegacyOct
-        ? ` <span class="badge badge-blue" style="font-size:10px; padding:1px 5px; margin-left:4px;">Oct COA</span>`
-        : "";
-
-      bodyHtml += `<tr>
-        <td class="mom-sticky-1" style="font-weight:600;">${escapeHtml(row.name)}${legacyBadge}</td>
-        <td class="mom-sticky-2"><span class="badge badge-gray">${escapeHtml(row.code)}</span></td>`;
-
-      resolvedCols.forEach((col, i) => {
-        if (!col.hasData || !col.fin) {
-          bodyHtml += `<td class="num" style="color:var(--qb-text-muted);">&mdash;</td><td class="num" style="color:var(--qb-text-muted);">&mdash;</td>`;
-        } else {
-          const v = vals[i];
-          bodyHtml += `<td class="num">${fmtZar(v)}</td>
-            <td class="num" style="color:var(--qb-text-secondary);">${fmtPct(v, col.fin.netTurnover)}</td>`;
-        }
-      });
-
-      if (hasVarianceCols) {
-        const vLatest = vals[latestIdx];
-        const vPrev = vals[prevIdx];
-        const diff = vLatest - vPrev;
-        const pctVar = Math.abs(vPrev) >= 0.005 ? ((diff / Math.abs(vPrev)) * 100).toFixed(1) + "%" : (Math.abs(vLatest) >= 0.005 ? "New" : "0.0%");
-        const isRev = row.sec === "REV";
-        const favorable = isRev ? diff >= 0 : diff <= 0;
-        const color = Math.abs(diff) < 0.005 ? "var(--qb-text-muted)" : (favorable ? "var(--qb-green-hover)" : "var(--qb-red)");
-
-        bodyHtml += `<td class="num" style="font-weight:700; color:${color}; background:#f8faff;">${fmtZar(diff)}</td>
-          <td class="num" style="font-weight:600; color:${color}; background:#f8faff;">${pctVar}</td>`;
-      }
-
-      bodyHtml += `</tr>`;
     } else {
       pendingHeader = null;
-      const cls = row.type === "FINAL"
-        ? "final-row"
-        : (row.type === "KPI" ? "kpi-row" : "subtotal-row");
+    }
 
-      bodyHtml += `<tr class="${cls}">
-        <td class="mom-sticky-1">${escapeHtml(row.label)}</td>
-        <td class="mom-sticky-2">&mdash;</td>`;
+    const rowCls = row.type === "FINAL"
+      ? "final-row"
+      : (row.type === "KPI" ? "kpi-row" : (row.type === "SUBTOTAL" ? "subtotal-row" : ""));
 
-      resolvedCols.forEach((col, i) => {
-        if (!col.hasData || !col.fin) {
-          bodyHtml += `<td class="num">&mdash;</td><td class="num">&mdash;</td>`;
+    const labelHtml = row.code
+      ? `<span class="badge badge-gray" style="margin-right:6px;">${escapeHtml(row.code)}</span> <span style="font-weight:600;">${escapeHtml(row.name)}</span>`
+      : escapeHtml(getMomDisplayLabel(row));
+
+    let rHtml = `<tr class="${rowCls}"><td style="min-width:270px; max-width:270px;">${labelHtml}</td>`;
+    let ytd = 0;
+    let ytdRev = 0;
+
+    cols.forEach(col => {
+      if (col.type === "MONTH") {
+        if (!col.entry) {
+          rHtml += `<td class="num" style="color:var(--qb-text-muted);">&mdash;</td>`;
         } else {
-          const v = colSubtotals[i][row.key] || 0;
-          bodyHtml += `<td class="num">${fmtZar(v)}</td>
-            <td class="num">${fmtPct(v, col.fin.netTurnover)}</td>`;
+          const val = getMetricValueFromFin(col.entry.fin, row);
+          ytd += val;
+          ytdRev += col.entry.fin.netTurnover || 0;
+          const pctSub = showPct && col.entry.fin.netTurnover
+            ? `<div style="font-size:10.5px; color:var(--qb-text-muted);">${fmtPct(val, col.entry.fin.netTurnover)}</div>`
+            : "";
+          rHtml += `<td class="num">${fmtZar(val)}${pctSub}</td>`;
+        }
+      } else {
+        if (!col.currEntry || !col.prevEntry) {
+          rHtml += `<td class="num" style="color:var(--qb-text-muted);">&mdash;</td>`;
+        } else {
+          const diff = getMetricValueFromFin(col.currEntry.fin, row) - getMetricValueFromFin(col.prevEntry.fin, row);
+          const sign = diff > 0.004 ? "+" : "";
+          rHtml += `<td class="num">${sign}${fmtZar(diff)}</td>`;
+        }
+      }
+    });
+
+    const ytdPctSub = showPct && ytdRev
+      ? `<div style="font-size:10.5px; color:var(--qb-text-muted);">${fmtPct(ytd, ytdRev)}</div>`
+      : "";
+    rHtml += `<td class="num"><strong>${fmtZar(ytd)}</strong>${ytdPctSub}</td></tr>`;
+    tbHtml += rHtml;
+
+    // Insert FOOD COST (%) row immediately below GROSS PROFIT (GP)
+    if (row.key === "GROSS_PROFIT") {
+      let fcHtml = `<tr class="food-cost-row"><td style="min-width:270px; max-width:270px;">FOOD COST (%)</td>`;
+      let ytdCogs = 0;
+      let ytdTurn = 0;
+      cols.forEach(col => {
+        if (col.type === "MONTH") {
+          if (!col.entry || !col.entry.fin.netTurnover) {
+            fcHtml += `<td class="num" style="color:#92400e;">&mdash;</td>`;
+          } else {
+            const mCogs = col.entry.fin.totalCogs || 0;
+            const mTurn = col.entry.fin.netTurnover || 0;
+            ytdCogs += mCogs;
+            ytdTurn += mTurn;
+            const pct = ((mCogs / mTurn) * 100).toFixed(2) + "%";
+            fcHtml += `<td class="num">${pct}</td>`;
+          }
+        } else {
+          if (!col.currEntry || !col.prevEntry || !col.currEntry.fin.netTurnover || !col.prevEntry.fin.netTurnover) {
+            fcHtml += `<td class="num" style="color:#92400e;">&mdash;</td>`;
+          } else {
+            const currPct = (col.currEntry.fin.totalCogs / col.currEntry.fin.netTurnover) * 100;
+            const prevPct = (col.prevEntry.fin.totalCogs / col.prevEntry.fin.netTurnover) * 100;
+            const diffPct = currPct - prevPct;
+            const sign = diffPct > 0.004 ? "+" : "";
+            fcHtml += `<td class="num">${sign}${diffPct.toFixed(2)}%</td>`;
+          }
         }
       });
-
-      if (hasVarianceCols) {
-        const vLatest = colSubtotals[latestIdx][row.key] || 0;
-        const vPrev = colSubtotals[prevIdx][row.key] || 0;
-        const diff = vLatest - vPrev;
-        const pctVar = Math.abs(vPrev) >= 0.005 ? ((diff / Math.abs(vPrev)) * 100).toFixed(1) + "%" : (Math.abs(vLatest) >= 0.005 ? "New" : "0.0%");
-        const isCostSubtotal = row.key === "TOTAL_COGS" || row.key === "TOTAL_LABOUR" || row.key === "PRIME_COST" || row.key === "TOTAL_OPEX" || row.key === "TOTAL_OCCUPANCY" || row.key === "TOTAL_BELOW";
-        const favorable = isCostSubtotal ? diff <= 0 : diff >= 0;
-        const color = Math.abs(diff) < 0.005 ? "inherit" : (favorable ? "var(--qb-green-hover)" : "var(--qb-red)");
-
-        bodyHtml += `<td class="num" style="color:${color};">${fmtZar(diff)}</td>
-          <td class="num" style="color:${color};">${pctVar}</td>`;
-      }
-
-      bodyHtml += `</tr>`;
+      const ytdFcPct = ytdTurn ? ((ytdCogs / ytdTurn) * 100).toFixed(2) + "%" : "0.00%";
+      fcHtml += `<td class="num"><strong>${ytdFcPct}</strong></td></tr>`;
+      tbHtml += fcHtml;
     }
   });
 
-  tbody.innerHTML = bodyHtml;
+  tbody.innerHTML = tbHtml;
 }
 
+// Keep MoM view automatically synced whenever tab is opened or a month is saved
+document.addEventListener("click", (e) => {
+  if (e.target && (e.target.closest('[data-tab="tab-mom"]') || e.target.id === "btnSaveSnapshot")) {
+    setTimeout(() => {
+      if (typeof renderMomTab === "function") renderMomTab();
+    }, 30);
+  }
+});
+
 // ============================================================================
-// 7B. MULTI-MONTH EXCEL WORKBOOK EXPORT WITH LIVE =SUM(...) FORMULAS
+// MONTH-OVER-MONTH EXCEL (.XLSX) EXPORT — EXACT MATCH TO UPLOADED TEMPLATE
 // ============================================================================
-function colIndexToExcelLetter(idx0) {
-  let n = idx0 + 1;
+function excelColLetter(zeroBasedIdx) {
   let s = "";
-  while (n > 0) {
-    const mod = (n - 1) % 26;
-    s = String.fromCharCode(65 + mod) + s;
-    n = Math.floor((n - 1) / 26);
+  let n = zeroBasedIdx;
+  while (n >= 0) {
+    s = String.fromCharCode((n % 26) + 65) + s;
+    n = Math.floor(n / 26) - 1;
   }
   return s;
 }
 
 function exportMomWorkbook() {
   if (typeof XLSX === "undefined") {
-    alert("Excel export library (xlsx-js-style) is still loading. Please try again in a moment.");
+    alert("Excel export requires internet connection to load the spreadsheet library.");
     return;
   }
 
-  const slots = getMomCycleSlots();
-  const resolvedCols = slots.map(s => resolveMomColumnData(s.period));
-  const populatedIndices = [];
-  resolvedCols.forEach((c, i) => { if (c.hasData && c.fin) populatedIndices.push(i); });
+  const fyDef = ensureMomFyOptions();
+  const { cols, monthFins } = buildMomColumns(fyDef);
+  const monthCols = cols.filter(c => c.type === "MONTH");
+  const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
 
-  const hasVarianceCols = populatedIndices.length >= 2;
-  const latestIdx = hasVarianceCols ? populatedIndices[populatedIndices.length - 1] : -1;
-  const prevIdx = hasVarianceCols ? populatedIndices[populatedIndices.length - 2] : -1;
-
-  const generatedStamp = new Date().toLocaleDateString("en-ZA", { year: "numeric", month: "short", day: "2-digit" });
-  const wsData = [
-    ["SABINO CANYON SPUR — MONTH-OVER-MONTH INCOME STATEMENT (2026 USAR)"],
-    [`Generated: ${generatedStamp}`],
-    []
-  ];
-
-  const headerRow = ["Account Description", "GL Code"];
-  slots.forEach(s => {
-    headerRow.push(`${s.shortLabel} (ZAR)`, `${s.shortLabel} %`);
-  });
-  if (hasVarianceCols) {
-    headerRow.push(`Variance (${slots[latestIdx].shortLabel} vs ${slots[prevIdx].shortLabel})`, "Variance %");
-  }
-  wsData.push(headerRow);
-
-  const rowSeq = buildMomRowSequence();
-  const excelRowByKey = {};
-  let sectionStartExcelRow = null;
-  let netTurnoverExcelRow = 5;
-
-  const fontBase = { name: "Calibri", sz: 10, color: { rgb: "1F2937" } };
-  const fontBold = { name: "Calibri", sz: 10, bold: true, color: { rgb: "111827" } };
-  const fontHeader = { name: "Calibri", sz: 10, bold: true, color: { rgb: "FFFFFF" } };
-  const fillTitle = { fgColor: { rgb: "1E293B" } };
-  const fillSec = { fgColor: { rgb: "E2E8F0" } };
-  const fillSub = { fgColor: { rgb: "F1F5F9" } };
-  const fillKpi = { fgColor: { rgb: "EFF6FF" } };
-  const fillFinal = { fgColor: { rgb: "DCFCE7" } };
-  const borderThin = {
-    top: { style: "thin", color: { rgb: "CBD5E1" } },
-    bottom: { style: "thin", color: { rgb: "CBD5E1" } }
+  const baseStyles = (typeof PEGASUS_XLSX_STYLES !== "undefined") ? PEGASUS_XLSX_STYLES : {};
+  const S = {
+    title: baseStyles.title || {
+      fill: { patternType: "solid", fgColor: { rgb: "1B365D" } },
+      font: { name: "Calibri", sz: 13, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "left", vertical: "center" }
+    },
+    thLeft: baseStyles.thLeft || {
+      fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: { bottom: { style: "medium", color: { rgb: "E08A1E" } } }
+    },
+    thRight: baseStyles.thRight || {
+      fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: { bottom: { style: "medium", color: { rgb: "E08A1E" } } }
+    },
+    secHeader: baseStyles.secHeader || {
+      fill: { patternType: "solid", fgColor: { rgb: "1B365D" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "1B365D" } },
+        bottom: { style: "thin", color: { rgb: "E08A1E" } }
+      }
+    },
+    rowEvenLeft: baseStyles.rowEvenLeft || {
+      fill: { patternType: "solid", fgColor: { rgb: "FFFFFF" } },
+      font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+    },
+    rowEvenRight: baseStyles.rowEvenRight || {
+      fill: { patternType: "solid", fgColor: { rgb: "FFFFFF" } },
+      font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+    },
+    rowOddLeft: baseStyles.rowOddLeft || {
+      fill: { patternType: "solid", fgColor: { rgb: "F8FAFC" } },
+      font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+    },
+    rowOddRight: baseStyles.rowOddRight || {
+      fill: { patternType: "solid", fgColor: { rgb: "F8FAFC" } },
+      font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+    },
+    subtotalLeft: baseStyles.subtotalLeft || {
+      fill: { patternType: "solid", fgColor: { rgb: "E6ECF5" } },
+      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "1B365D" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "94A3B8" } },
+        bottom: { style: "thin", color: { rgb: "1B365D" } }
+      }
+    },
+    subtotalRight: baseStyles.subtotalRight || {
+      fill: { patternType: "solid", fgColor: { rgb: "E6ECF5" } },
+      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "1B365D" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "94A3B8" } },
+        bottom: { style: "thin", color: { rgb: "1B365D" } }
+      }
+    },
+    kpiLeft: baseStyles.kpiLeft || {
+      fill: { patternType: "solid", fgColor: { rgb: "FEF3C7" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "78350F" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "E08A1E" } },
+        bottom: { style: "medium", color: { rgb: "E08A1E" } }
+      }
+    },
+    kpiRight: baseStyles.kpiRight || {
+      fill: { patternType: "solid", fgColor: { rgb: "FEF3C7" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "78350F" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "E08A1E" } },
+        bottom: { style: "medium", color: { rgb: "E08A1E" } }
+      }
+    },
+    foodCostLeft: {
+      fill: { patternType: "solid", fgColor: { rgb: "FDEADA" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "78350F" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "E08A1E" } },
+        bottom: { style: "medium", color: { rgb: "E08A1E" } }
+      }
+    },
+    foodCostRight: {
+      fill: { patternType: "solid", fgColor: { rgb: "FDEADA" } },
+      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "78350F" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "E08A1E" } },
+        bottom: { style: "medium", color: { rgb: "E08A1E" } }
+      }
+    },
+    finalLeft: baseStyles.finalLeft || {
+      fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+      font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "medium", color: { rgb: "1B365D" } },
+        bottom: { style: "double", color: { rgb: "1B365D" } }
+      }
+    },
+    finalRight: baseStyles.finalRight || {
+      fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+      font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "right", vertical: "center" },
+      border: {
+        top: { style: "medium", color: { rgb: "1B365D" } },
+        bottom: { style: "double", color: { rgb: "1B365D" } }
+      }
+    }
   };
-  const borderDouble = {
-    top: { style: "thin", color: { rgb: "16A34A" } },
-    bottom: { style: "double", color: { rgb: "16A34A" } }
-  };
 
-  const cellStyles = {}; // "R_C" -> style object
-  const setStyle = (r, c, st) => { cellStyles[`${r}_${c}`] = st; };
+  const totalColsCount = 1 + monthCols.length + 1;
+  const allColLetters = [];
+  for (let c = 0; c < totalColsCount; c++) allColLetters.push(excelColLetter(c));
 
-  // Title & header styling
-  setStyle(0, 0, { font: { name: "Calibri", sz: 13, bold: true, color: { rgb: "111827" } } });
-  setStyle(1, 0, { font: { name: "Calibri", sz: 9.5, italic: true, color: { rgb: "64748B" } } });
-  for (let c = 0; c < headerRow.length; c++) {
-    setStyle(3, c, {
-      font: fontHeader,
-      fill: fillTitle,
-      alignment: { horizontal: c >= 2 ? "right" : "left", vertical: "center" }
-    });
-  }
+  const firstMonthCol = excelColLetter(1);
+  const lastMonthCol = excelColLetter(monthCols.length);
+  const ytdCol = excelColLetter(totalColsCount - 1);
 
-  let pendingHeader = null;
+  const titleRow = [`Sabino Canyon Spur - Month-over-Month Income Statement (${fyDef.label})`];
+  while (titleRow.length < totalColsCount) titleRow.push("");
 
-  rowSeq.forEach(row => {
+  const spacerRow = new Array(totalColsCount).fill("");
+  const headerRow = ["Account / Category", ...monthCols.map(c => c.label), "FY YTD"];
+
+  const aoa = [titleRow, spacerRow, headerRow];
+  const exportRowsMeta = [];
+  const rowIndexMap = {};
+  const secRowBounds = {};
+  let rNum = 4;
+  let pendingHeaderRow = null;
+
+  COA.forEach(row => {
+    if (isMomExcludedSection(row)) return;
+
     if (row.type === "HEADER") {
-      pendingHeader = row;
+      pendingHeaderRow = detailMode === "SUMMARY" ? null : row;
       return;
     }
 
     if (row.code) {
-      const vals = resolvedCols.map(c => (c.hasData && c.fin ? Number(c.fin.accTotals[row.code] || 0) : 0));
-      if (vals.every(v => Math.abs(v) < 0.005)) return;
+      if (detailMode === "SUMMARY") return;
 
-      if (pendingHeader) {
-        const rIdx = wsData.length;
-        const secArr = new Array(headerRow.length).fill("");
-        secArr[0] = pendingHeader.label;
-        wsData.push(secArr);
-        for (let c = 0; c < headerRow.length; c++) {
-          setStyle(rIdx, c, { font: fontBold, fill: fillSec });
-        }
-        sectionStartExcelRow = wsData.length + 1; // 1-based Excel row of first account in section
-        pendingHeader = null;
-      }
-
-      const rIdx = wsData.length;
-      const excelRowNum = rIdx + 1;
-      const lineArr = [row.name, row.code];
-
-      resolvedCols.forEach((col, i) => {
-        const valColIdx = 2 + i * 2;
-        const valColLetter = colIndexToExcelLetter(valColIdx);
-        const amt = col.hasData && col.fin ? vals[i] : 0;
-        lineArr.push(amt);
-        lineArr.push({ f: `IF(${valColLetter}${netTurnoverExcelRow}=0,0,${valColLetter}${excelRowNum}/${valColLetter}${netTurnoverExcelRow})` });
-
-        setStyle(rIdx, valColIdx, { font: fontBase, numFmt: "#,##0.00;(#,##0.00);\"-\"" });
-        setStyle(rIdx, valColIdx + 1, { font: fontBase, numFmt: "0.0%" });
+      const anyNonZero = fyDef.months.some(ym => {
+        const e = monthFins[ym];
+        return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
       });
+      if (!anyNonZero) return;
 
-      if (hasVarianceCols) {
-        const latLetter = colIndexToExcelLetter(2 + latestIdx * 2);
-        const prvLetter = colIndexToExcelLetter(2 + prevIdx * 2);
-        const varColIdx = 2 + slots.length * 2;
-        const varLetter = colIndexToExcelLetter(varColIdx);
-
-        lineArr.push({ f: `${latLetter}${excelRowNum}-${prvLetter}${excelRowNum}` });
-        lineArr.push({ f: `IF(ABS(${prvLetter}${excelRowNum})<0.005,0,${varLetter}${excelRowNum}/ABS(${prvLetter}${excelRowNum}))` });
-
-        setStyle(rIdx, varColIdx, { font: fontBold, numFmt: "#,##0.00;(#,##0.00);\"-\"" });
-        setStyle(rIdx, varColIdx + 1, { font: fontBase, numFmt: "0.0%" });
+      if (pendingHeaderRow) {
+        const cleanCat = getMomDisplayLabel(pendingHeaderRow);
+        const hArr = [cleanCat];
+        while (hArr.length < totalColsCount) hArr.push("");
+        aoa.push(hArr);
+        rowIndexMap[pendingHeaderRow.label] = rNum;
+        exportRowsMeta.push({ row: pendingHeaderRow, rNum, kind: "HEADER" });
+        rNum++;
+        pendingHeaderRow = null;
       }
 
-      setStyle(rIdx, 0, { font: fontBase });
-      setStyle(rIdx, 1, { font: fontBase, alignment: { horizontal: "center" } });
-      wsData.push(lineArr);
-    } else {
-      pendingHeader = null;
-      const rIdx = wsData.length;
-      const excelRowNum = rIdx + 1;
-      excelRowByKey[row.key] = excelRowNum;
-      if (row.key === "NET_TURNOVER") netTurnoverExcelRow = excelRowNum;
+      rowIndexMap[row.code] = rNum;
+      if (!secRowBounds[row.sec]) secRowBounds[row.sec] = { first: rNum, last: rNum };
+      secRowBounds[row.sec].last = rNum;
 
-      const sectionEndExcelRow = excelRowNum - 1;
-      const subArr = [row.label, ""];
+      const rArr = [row.name];
+      while (rArr.length < totalColsCount) rArr.push(0);
+      aoa.push(rArr);
+      exportRowsMeta.push({ row, rNum, kind: "DETAIL" });
+      rNum++;
+    } else if (row.key) {
+      pendingHeaderRow = null;
+      rowIndexMap[row.key] = rNum;
+      const rArr = [getMomDisplayLabel(row)];
+      while (rArr.length < totalColsCount) rArr.push(0);
+      aoa.push(rArr);
+      const kind = row.type === "FINAL" ? "FINAL" : (row.type === "KPI" ? "KPI" : "SUB");
+      exportRowsMeta.push({ row, rNum, kind });
+      rNum++;
 
-      const rowFill = row.type === "FINAL" ? fillFinal : (row.type === "KPI" ? fillKpi : fillSub);
-      const rowBorder = row.type === "FINAL" ? borderDouble : borderThin;
-
-      resolvedCols.forEach((col, i) => {
-        const valColIdx = 2 + i * 2;
-        const L = colIndexToExcelLetter(valColIdx);
-        let formulaStr = "0";
-
-        if (row.type === "SUBTOTAL" && row.sec) {
-          formulaStr = sectionStartExcelRow && sectionEndExcelRow >= sectionStartExcelRow
-            ? `SUM(${L}${sectionStartExcelRow}:${L}${sectionEndExcelRow})`
-            : "0";
-        } else if (row.key === "GROSS_PROFIT") {
-          formulaStr = `${L}${excelRowByKey.NET_TURNOVER}-${L}${excelRowByKey.TOTAL_COGS}`;
-        } else if (row.key === "PRIME_COST") {
-          formulaStr = `${L}${excelRowByKey.TOTAL_COGS}+${L}${excelRowByKey.TOTAL_LABOUR}`;
-        } else if (row.key === "CONTROLLABLE_PROFIT") {
-          formulaStr = `${L}${excelRowByKey.GROSS_PROFIT}-${L}${excelRowByKey.TOTAL_LABOUR}-${L}${excelRowByKey.TOTAL_OPEX}`;
-        } else if (row.key === "EBITDA") {
-          formulaStr = `${L}${excelRowByKey.CONTROLLABLE_PROFIT}-${L}${excelRowByKey.TOTAL_OCCUPANCY}`;
-        } else if (row.key === "NET_PROFIT") {
-          formulaStr = `${L}${excelRowByKey.EBITDA}-${L}${excelRowByKey.TOTAL_BELOW}`;
-        }
-
-        subArr.push({ f: formulaStr });
-        subArr.push({ f: `IF(${L}${netTurnoverExcelRow}=0,0,${L}${excelRowNum}/${L}${netTurnoverExcelRow})` });
-
-        setStyle(rIdx, valColIdx, { font: fontBold, fill: rowFill, border: rowBorder, numFmt: "#,##0.00;(#,##0.00);\"-\"" });
-        setStyle(rIdx, valColIdx + 1, { font: fontBold, fill: rowFill, border: rowBorder, numFmt: "0.0%" });
-      });
-
-      if (hasVarianceCols) {
-        const latLetter = colIndexToExcelLetter(2 + latestIdx * 2);
-        const prvLetter = colIndexToExcelLetter(2 + prevIdx * 2);
-        const varColIdx = 2 + slots.length * 2;
-        const varLetter = colIndexToExcelLetter(varColIdx);
-
-        subArr.push({ f: `${latLetter}${excelRowNum}-${prvLetter}${excelRowNum}` });
-        subArr.push({ f: `IF(ABS(${prvLetter}${excelRowNum})<0.005,0,${varLetter}${excelRowNum}/ABS(${prvLetter}${excelRowNum}))` });
-
-        setStyle(rIdx, varColIdx, { font: fontBold, fill: rowFill, border: rowBorder, numFmt: "#,##0.00;(#,##0.00);\"-\"" });
-        setStyle(rIdx, varColIdx + 1, { font: fontBold, fill: rowFill, border: rowBorder, numFmt: "0.0%" });
+      if (row.key === "GROSS_PROFIT") {
+        rowIndexMap["FOOD_COST_PCT"] = rNum;
+        const fcArr = ["FOOD COST (%)"];
+        while (fcArr.length < totalColsCount) fcArr.push(0);
+        aoa.push(fcArr);
+        exportRowsMeta.push({ row: { key: "FOOD_COST_PCT", label: "FOOD COST (%)" }, rNum, kind: "FOOD_COST_PCT" });
+        rNum++;
       }
-
-      setStyle(rIdx, 0, { font: fontBold, fill: rowFill, border: rowBorder });
-      setStyle(rIdx, 1, { font: fontBold, fill: rowFill, border: rowBorder, alignment: { horizontal: "center" } });
-      wsData.push(subArr);
-      sectionStartExcelRow = null;
     }
   });
 
-  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: totalColsCount - 1 } }];
 
-  // Apply styles & column widths
-  Object.keys(cellStyles).forEach(key => {
-    const [r, c] = key.split("_").map(Number);
-    const addr = XLSX.utils.encode_cell({ r, c });
-    if (ws[addr]) ws[addr].s = cellStyles[key];
+  allColLetters.forEach((colL, cIdx) => {
+    const tAddr = `${colL}1`;
+    if (!ws[tAddr]) ws[tAddr] = { t: "s", v: "" };
+    ws[tAddr].s = S.title;
+
+    const hAddr = `${colL}3`;
+    if (!ws[hAddr]) ws[hAddr] = { t: "s", v: "" };
+    ws[hAddr].s = cIdx === 0 ? S.thLeft : S.thRight;
   });
 
-  const colsWidth = [{ wch: 44 }, { wch: 11 }];
-  slots.forEach(() => { colsWidth.push({ wch: 16 }, { wch: 9 }); });
-  if (hasVarianceCols) colsWidth.push({ wch: 18 }, { wch: 11 });
-  ws["!cols"] = colsWidth;
+  const rowHeights = [{ hpt: 28 }, { hpt: 10 }, { hpt: 24 }];
+  let detailStripe = 0;
+
+  exportRowsMeta.forEach(({ row, rNum: r, kind }) => {
+    if (kind === "HEADER") {
+      allColLetters.forEach(colL => {
+        const addr = `${colL}${r}`;
+        if (!ws[addr]) ws[addr] = { t: "s", v: "" };
+        ws[addr].s = S.secHeader;
+      });
+      rowHeights.push({ hpt: 22 });
+      detailStripe = 0;
+      return;
+    }
+
+    if (kind === "DETAIL") {
+      const isEven = detailStripe++ % 2 === 0;
+      const stL = isEven ? S.rowEvenLeft : S.rowOddLeft;
+      const stR = isEven ? S.rowEvenRight : S.rowOddRight;
+      ws[`A${r}`].s = stL;
+
+      let ytdSum = 0;
+      monthCols.forEach((col, mIdx) => {
+        const colL = excelColLetter(1 + mIdx);
+        const val = col.entry ? Number(getMetricValueFromFin(col.entry.fin, row).toFixed(2)) : 0;
+        ytdSum += val;
+
+        if (row.code === "8010" && col.entry && col.entry.fin && col.entry.fin.pilotActive && secRowBounds["REV"]) {
+          const revFirstRow = secRowBounds["REV"].first;
+          ws[`${colL}${r}`] = {
+            t: "n",
+            f: `SUM(${colL}${revFirstRow})*0.07`,
+            v: val,
+            z: '"R "#,##0.00',
+            s: stR
+          };
+        } else {
+          ws[`${colL}${r}`] = { t: "n", v: val, z: '"R "#,##0.00', s: stR };
+        }
+      });
+
+      ws[`${ytdCol}${r}`] = {
+        t: "n",
+        f: `SUM(${firstMonthCol}${r}:${lastMonthCol}${r})`,
+        v: Number(ytdSum.toFixed(2)),
+        z: '"R "#,##0.00',
+        s: stR
+      };
+      rowHeights.push({ hpt: 19 });
+      return;
+    }
+
+    if (kind === "FOOD_COST_PCT") {
+      ws[`A${r}`].s = S.foodCostLeft;
+      const revRow = rowIndexMap["NET_TURNOVER"];
+      const cogsRow = rowIndexMap["TOTAL_COGS"];
+      let ytdCogs = 0;
+      let ytdTurn = 0;
+
+      monthCols.forEach((col, mIdx) => {
+        const colL = excelColLetter(1 + mIdx);
+        const mCogs = col.entry ? Number(col.entry.fin.totalCogs || 0) : 0;
+        const mTurn = col.entry ? Number(col.entry.fin.netTurnover || 0) : 0;
+        ytdCogs += mCogs;
+        ytdTurn += mTurn;
+        const ratio = mTurn > 0 ? mCogs / mTurn : 0;
+        ws[`${colL}${r}`] = {
+          t: "n",
+          f: `IFERROR(${colL}${cogsRow}/${colL}${revRow},0)`,
+          v: ratio,
+          z: "0.00%",
+          s: S.foodCostRight
+        };
+      });
+
+      ws[`${ytdCol}${r}`] = {
+        t: "n",
+        f: `IFERROR(${ytdCol}${cogsRow}/${ytdCol}${revRow},0)`,
+        v: ytdTurn > 0 ? ytdCogs / ytdTurn : 0,
+        z: "0.00%",
+        s: S.foodCostRight
+      };
+      rowHeights.push({ hpt: 21 });
+      return;
+    }
+
+    const stL = kind === "FINAL" ? S.finalLeft : (kind === "KPI" ? S.kpiLeft : S.subtotalLeft);
+    const stR = kind === "FINAL" ? S.finalRight : (kind === "KPI" ? S.kpiRight : S.subtotalRight);
+    ws[`A${r}`].s = stL;
+
+    let ytdVal = 0;
+    monthCols.forEach((col, mIdx) => {
+      const colL = excelColLetter(1 + mIdx);
+      const numVal = col.entry ? Number(getMetricValueFromFin(col.entry.fin, row).toFixed(2)) : 0;
+      ytdVal += numVal;
+
+      let formulaStr = null;
+      if (row.sec) {
+        const b = secRowBounds[row.sec];
+        if (b) formulaStr = `SUM(${colL}${b.first}:${colL}${b.last})`;
+      } else if (row.key === "GROSS_PROFIT") {
+        formulaStr = `${colL}${rowIndexMap["NET_TURNOVER"]}-${colL}${rowIndexMap["TOTAL_COGS"]}`;
+      } else if (row.key === "PRIME_COST") {
+        formulaStr = `${colL}${rowIndexMap["TOTAL_COGS"]}+${colL}${rowIndexMap["TOTAL_LABOUR"]}`;
+      } else if (row.key === "CONTROLLABLE_PROFIT") {
+        formulaStr = `${colL}${rowIndexMap["GROSS_PROFIT"]}-${colL}${rowIndexMap["TOTAL_LABOUR"]}-${colL}${rowIndexMap["TOTAL_OPEX"]}`;
+      } else if (row.key === "EBITDA") {
+        formulaStr = `${colL}${rowIndexMap["CONTROLLABLE_PROFIT"]}-${colL}${rowIndexMap["TOTAL_OCCUPANCY"]}`;
+      } else if (row.key === "NET_PROFIT") {
+        formulaStr = `${colL}${rowIndexMap["EBITDA"]}-${colL}${rowIndexMap["TOTAL_BELOW"]}`;
+      }
+
+      if (formulaStr) {
+        ws[`${colL}${r}`] = { t: "n", f: formulaStr, v: numVal, z: '"R "#,##0.00', s: stR };
+      } else {
+        ws[`${colL}${r}`] = { t: "n", v: numVal, z: '"R "#,##0.00', s: stR };
+      }
+    });
+
+    ws[`${ytdCol}${r}`] = {
+      t: "n",
+      f: `SUM(${firstMonthCol}${r}:${lastMonthCol}${r})`,
+      v: Number(ytdVal.toFixed(2)),
+      z: '"R "#,##0.00',
+      s: stR
+    };
+    rowHeights.push({ hpt: kind === "FINAL" ? 24 : 21 });
+  });
+
+  ws["!rows"] = rowHeights;
+  const colWidths = [{ wch: 49 }];
+  for (let i = 0; i < monthCols.length; i++) colWidths.push({ wch: 16 });
+  colWidths.push({ wch: 18 });
+  ws["!cols"] = colWidths;
 
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "MoM_2026_Income_Statement");
-
-  const cycleTag = document.getElementById("momCycleSelect")?.value || "OCT_FEB";
-  const yearTag = document.getElementById("momStartYearSelect")?.value || "2026";
-  XLSX.writeFile(wb, `Sabino_Canyon_Spur_MoM_${cycleTag}_${yearTag}.xlsx`);
-  showToast("Exported Month-over-Month Excel workbook with live =SUM() formulas");
+  XLSX.utils.book_append_sheet(wb, ws, "Month_over_Month_PnL");
+  const outName = `Sabino_Canyon_Spur_Financial_FY${fyDef.startYear}_${fyDef.startYear + 1}.xlsx`;
+  XLSX.writeFile(wb, outName);
+  showToast(`Exported Spur MoM Excel Workbook: ${outName}`);
 }
