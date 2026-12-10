@@ -12,7 +12,7 @@
     if (rep && Array.isArray(rep.items)) {
       let reviewCount = 0;
       rep.items.forEach(item => {
-        if (!item) return;
+        if (!item || item.isSplitParent) return;
 
         const vKey = typeof normKey === "function"
           ? normKey(item.vendor || "")
@@ -61,35 +61,36 @@
       return fin;
     }
 
+    const prev8010 = Number(fin.accTotals["8010"] || 0);
     const pilotBaseRent = Number((fin.pilotTurnover * 0.07).toFixed(2));
     fin.pilotBaseRent = pilotBaseRent;
     fin.accTotals["8010"] = pilotBaseRent;
-    fin.accCounts["8010"] = (fin.accCounts["8010"] || 0) + 1;
-    fin.totalOccupancy = Number((fin.totalOccupancy + pilotBaseRent).toFixed(2));
+    fin.accCounts["8010"] = 1;
+    fin.totalOccupancy = Number((fin.totalOccupancy - prev8010 + pilotBaseRent).toFixed(2));
     fin.ebitda = Number((fin.controllableProfit - fin.totalOccupancy).toFixed(2));
     fin.netProfitBeforeTax = Number((fin.ebitda - fin.totalBelow).toFixed(2));
     return fin;
   }
 
-  // Only suppress true Income/COGS source rows (or un-overridden 8010) in Pilot Mode
+  // Suppress Income/COGS source rows and 8010 in Pilot Mode
   window.isItemSuppressedByPilot = function(rep, item) {
     if (!rep || !rep.pilotMode || !item) return false;
-    if (item.manualOverride) return false;
 
-    const hasPilotNums =
-      Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 ||
-      Math.abs(Number(rep.pilotCogsExVat || 0)) >= 0.005;
-    if (!hasPilotNums) return false;
+    const hasPilotTurnover = Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005;
+    const hasPilotCogs = Math.abs(Number(rep.pilotCogsExVat || 0)) >= 0.005;
+    if (!hasPilotTurnover && !hasPilotCogs) return false;
+
+    if (hasPilotTurnover && item.code === "8010") {
+      return true;
+    }
+
+    if (item.manualOverride) return false;
 
     const sec = String(item.origSection || "").trim();
     if (sec === "Income" || sec === "COGS") {
       if (item.code && !/^(4|5)\d{3}$/.test(item.code) && item.code !== "EXCLUDE") {
         return false;
       }
-      return true;
-    }
-
-    if (Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 && item.code === "8010") {
       return true;
     }
 
@@ -128,6 +129,7 @@ function showQbVendorBatchPrompt(item, chosenCode) {
     x &&
     x.id !== item.id &&
     !x.isSplitChild &&
+    !x.isSplitParent &&
     getVendorNormKey(x.vendor) === vKey &&
     x.code !== chosenCode
   );
@@ -679,6 +681,8 @@ function styleRangeRow(ws, r, colLetters, styleObj) {
 function buildExportAuditRows(fin) {
   const rows = [];
   activeReport.items.forEach(item => {
+    if (!item || item.isSplitParent) return; // Prevent double-counting split parent lines
+
     const suppressed = typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
     const effCode = suppressed ? "EXCLUDE" : item.code;
     const acc = ACCOUNT_MAP[effCode];
@@ -772,11 +776,12 @@ function exportThreeTabWorkbook() {
   const exportAuditRows = buildExportAuditRows(fin);
   const auditCount = exportAuditRows.length;
   const audStart = 5;
-  const audEnd = audStart + auditCount - 1;
+  const audEnd = Math.max(audStart, audStart + auditCount - 1);
   const periodFull = formatFullMonthYear(activeReport.period);
   const generatedDate = new Date().toLocaleDateString("en-ZA", { year: "numeric", month: "short", day: "numeric" });
 
-  const activePnlRows = COA.filter(item => {
+  // Filter out empty detail rows and orphan section headers
+  const candidateRows = COA.filter(item => {
     if (isNonPnlSectionRow(item)) return false;
     if (!item.code) return true;
     if (fin.pilotActive && (item.sec === "REV" || item.sec === "COGS") && item.code !== "4010" && item.code !== "5010") {
@@ -785,6 +790,23 @@ function exportThreeTabWorkbook() {
     const amt = fin.accTotals[item.code] || 0;
     const cnt = fin.accCounts[item.code] || 0;
     return Math.abs(amt) >= 0.005 || cnt > 0;
+  });
+
+  const activePnlRows = [];
+  let pendingHeader = null;
+  candidateRows.forEach(item => {
+    if (item.type === "HEADER") {
+      pendingHeader = item;
+    } else if (item.code) {
+      if (pendingHeader) {
+        activePnlRows.push(pendingHeader);
+        pendingHeader = null;
+      }
+      activePnlRows.push(item);
+    } else {
+      pendingHeader = null;
+      activePnlRows.push(item);
+    }
   });
 
   // ==========================================================================
@@ -1021,18 +1043,25 @@ function exportThreeTabWorkbook() {
     wsCmp[`${c}4`].s = (c === "A" || c === "G") ? PEGASUS_XLSX_STYLES.thLeft : PEGASUS_XLSX_STYLES.thRight;
   });
 
-  const raw = activeReport.rawSectionTotals;
-  const rawRev = raw["Income"] || 0;
-  const rawCogs = raw["COGS"] || 0;
+  // Compute raw section sums directly from exportAuditRows so cached values match SUMIF 100%
+  const rawSums = { Income: 0, COGS: 0, Labour: 0, OPEX: 0, "Debit Orders": 0, NonOPEX: 0 };
+  exportAuditRows.forEach(r => {
+    if (Object.prototype.hasOwnProperty.call(rawSums, r.origSection)) {
+      rawSums[r.origSection] += r.amount;
+    }
+  });
+
+  const rawRev = rawSums["Income"];
+  const rawCogs = rawSums["COGS"];
   const rawGP = rawRev - rawCogs;
-  const rawLab = raw["Labour"] || 0;
+  const rawLab = rawSums["Labour"];
   const rawPrime = rawCogs + rawLab;
-  const rawOpex = raw["OPEX"] || 0;
-  const rawDebit = raw["Debit Orders"] || 0;
+  const rawOpex = rawSums["OPEX"];
+  const rawDebit = rawSums["Debit Orders"];
   const rawEbitda = rawGP - rawLab - rawOpex - rawDebit;
-  const rawNonOp = raw["NonOPEX"] || 0;
+  const rawNonOp = rawSums["NonOPEX"];
   const rawNet = rawEbitda - rawNonOp;
-  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + (fin.pilotActive ? (fin.pilotTurnover - fin.pilotCogs - (fin.pilotBaseRent || 0)) : 0);
+  const totalNonPnl = fin.netProfitBeforeTax - fin.netCashSurplus;
 
   const bsAuditSum = `SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"BS-VAT")+SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"BS-CAP")+`;
   const pilotBridgeTerm = fin.pilotActive
@@ -1096,7 +1125,7 @@ function exportOfflineCsv(fin) {
 }
 
 // ============================================================================
-// 10. EXECUTIVE SPUR PEGASUS PDF EXPORT (CLEAN P&L & MONTH-OVER-MONTH)
+// 10. EXECUTIVE SPUR PEGASUS PDF EXPORT (CLEAN P&L & OCT–FEB MoM)
 // ============================================================================
 function exportStatementPdf(mode) {
   const fin = computeFinancials();
@@ -1157,20 +1186,21 @@ function exportStatementPdf(mode) {
       <tbody>${rowsHtml}</tbody>
     </table>`;
   } else {
-    const fyDef = ensureMomFyOptions();
-    const { cols, monthFins } = buildMomColumns(fyDef);
-    const monthCols = cols.filter(c => c.type === "MONTH");
-    const detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
-    const pilotToggled = Boolean(
-      (activeReport && activeReport.pilotMode) ||
-      fyDef.months.some(ym => monthFins[ym] && monthFins[ym].fin && monthFins[ym].fin.pilotActive)
-    );
+    if (typeof window.getMomExportModel !== "function") {
+      win.close();
+      alert("Month-over-Month module is not loaded. Ensure mom-view.js is included before excel-app.js.");
+      return;
+    }
 
-    title = `Sabino Canyon Spur - Month-over-Month Income Statement (${fyDef.label})`;
-    subtitle = "";
+    // Uses the exact Oct–Feb + FY YTD model (zero pre-Oct months, zero MoM comparison columns)
+    const model = window.getMomExportModel();
+    const { slots, resolvedCols, colSubtotals, fyLabel, pilotToggled } = model;
+
+    title = `Sabino Canyon Spur - Month-over-Month Income Statement (${fyLabel})`;
+    subtitle = `Generated: ${generatedDate}`;
 
     let thHtml = `<tr><th>Account / Category</th>`;
-    monthCols.forEach(c => { thHtml += `<th class="num">${escapeHtml(c.label)}</th>`; });
+    slots.forEach(s => { thHtml += `<th class="num">${escapeHtml(s.shortLabel)}</th>`; });
     thHtml += `<th class="num">FY YTD</th></tr>`;
 
     let tbHtml = "";
@@ -1180,26 +1210,22 @@ function exportStatementPdf(mode) {
     COA.forEach(row => {
       if (isNonPnlSectionRow(row)) return;
       if (row.type === "HEADER") {
-        pendingHeader = detailMode === "SUMMARY" ? null : row;
+        pendingHeader = row;
         return;
       }
-      if (row.code && detailMode === "SUMMARY") return;
       if (row.code) {
         if (pilotToggled && (row.sec === "REV" || row.sec === "COGS") && row.code !== "4010" && row.code !== "5010") {
           return;
         }
         const isPilotCore = pilotToggled && (row.code === "4010" || row.code === "5010");
-        const anyNonZero = fyDef.months.some(ym => {
-          const e = monthFins[ym];
-          return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
-        });
+        const anyNonZero = resolvedCols.some(c => c.hasData && c.fin && Math.abs(c.fin.accTotals[row.code] || 0) >= 0.005);
         if (!isPilotCore && !anyNonZero) return;
 
         if (pendingHeader) {
           const cleanCat = typeof getMomDisplayLabel === "function"
             ? getMomDisplayLabel(pendingHeader)
             : stripCategoryCodeRange(pendingHeader.label);
-          tbHtml += `<tr class="sec"><td colspan="${monthCols.length + 2}">${escapeHtml(cleanCat)}</td></tr>`;
+          tbHtml += `<tr class="sec"><td colspan="${slots.length + 2}">${escapeHtml(cleanCat)}</td></tr>`;
           stripeIdx = 0;
           pendingHeader = null;
         }
@@ -1215,8 +1241,10 @@ function exportStatementPdf(mode) {
 
       let rHtml = `<tr class="${cls}"><td>${lbl}</td>`;
       let ytd = 0;
-      monthCols.forEach(col => {
-        const val = col.entry ? getMetricValueFromFin(col.entry.fin, row) : 0;
+      resolvedCols.forEach((col, i) => {
+        const val = (col.hasData && col.fin)
+          ? (row.code ? Number(col.fin.accTotals[row.code] || 0) : Number(colSubtotals[i][row.key] || 0))
+          : 0;
         ytd += val;
         rHtml += `<td class="num">${fmtZar(val)}</td>`;
       });
@@ -1228,12 +1256,12 @@ function exportStatementPdf(mode) {
         let fcHtml = `<tr class="foodcost"><td>FOOD COST (%)</td>`;
         let ytdCogs = 0;
         let ytdTurn = 0;
-        monthCols.forEach(col => {
-          const mCogs = col.entry ? Number(col.entry.fin.totalCogs || 0) : 0;
-          const mTurn = col.entry ? Number(col.entry.fin.netTurnover || 0) : 0;
+        resolvedCols.forEach(col => {
+          const mCogs = (col.hasData && col.fin) ? Number(col.fin.totalCogs || 0) : 0;
+          const mTurn = (col.hasData && col.fin) ? Number(col.fin.netTurnover || 0) : 0;
           ytdCogs += mCogs;
           ytdTurn += mTurn;
-          const pctStr = mTurn > 0 ? ((mCogs / mTurn) * 100).toFixed(2) + "%" : "";
+          const pctStr = mTurn > 0 ? ((mCogs / mTurn) * 100).toFixed(2) + "%" : "0.00%";
           fcHtml += `<td class="num">${pctStr}</td>`;
         });
         const ytdFcStr = ytdTurn > 0 ? ((ytdCogs / ytdTurn) * 100).toFixed(2) + "%" : "0.00%";
@@ -1246,11 +1274,12 @@ function exportStatementPdf(mode) {
   }
 
   const pageCss = isMom
-    ? "@page { size: A4 landscape; margin: 9mm; }"
+    ? "@page { size: A4 landscape; margin: 10mm; }"
     : "@page { size: A4 portrait; margin: 16mm; }";
   const subHtml = subtitle ? `<p>${escapeHtml(subtitle)}</p>` : "";
   const badgeHtml = isMom ? "" : `<div class="badge">SABINO CANYON SPUR</div>`;
 
+  win.document.open();
   win.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(title)}</title>
     <style>
       ${pageCss}
@@ -1262,24 +1291,24 @@ function exportStatementPdf(mode) {
       body {
         font-family: Calibri, "Segoe UI", Roboto, Arial, sans-serif;
         color: #1e293b;
-        font-size: ${isMom ? "8px" : "10.5px"};
+        font-size: ${isMom ? "9.5px" : "10.5px"};
         margin: 0;
-        padding: ${isMom ? "8px 10px" : "14px 18px"};
+        padding: ${isMom ? "10px 12px" : "14px 18px"};
         background: #ffffff;
       }
       .hdr {
         background: #1B365D;
         color: #ffffff;
         ${isMom ? "" : "border-bottom: 4px solid #C8102E; border-radius: 6px 6px 0 0;"}
-        padding: ${isMom ? "9px 12px" : "12px 16px"};
-        margin-bottom: ${isMom ? "8px" : "12px"};
+        padding: ${isMom ? "10px 14px" : "12px 16px"};
+        margin-bottom: ${isMom ? "10px" : "12px"};
         display: flex;
         justify-content: space-between;
         align-items: center;
         gap: 12px;
       }
       .hdr h1 {
-        font-size: ${isMom ? "13px" : "16px"};
+        font-size: ${isMom ? "14px" : "16px"};
         font-weight: 700;
         color: #ffffff;
         margin: 0;
@@ -1308,13 +1337,13 @@ function exportStatementPdf(mode) {
         background: #C8102E;
         color: #ffffff;
         text-align: left;
-        padding: ${isMom ? "5px 6px" : "7px 10px"};
-        font-size: ${isMom ? "8px" : "10px"};
+        padding: ${isMom ? "6px 8px" : "7px 10px"};
+        font-size: ${isMom ? "9.5px" : "10px"};
         font-weight: 700;
         border-bottom: 2px solid #E08A1E;
       }
       td {
-        padding: ${isMom ? "3.2px 6px" : "5.5px 10px"};
+        padding: ${isMom ? "4.5px 8px" : "5.5px 10px"};
         border-bottom: 1px solid #E2E8F0;
       }
       tr.alt td {
@@ -1329,8 +1358,8 @@ function exportStatementPdf(mode) {
         background: #1B365D;
         color: #ffffff;
         font-weight: 700;
-        font-size: ${isMom ? "8px" : "9.5px"};
-        padding: ${isMom ? "4px 6px" : "6px 10px"};
+        font-size: ${isMom ? "9.5px" : "9.5px"};
+        padding: ${isMom ? "5px 8px" : "6px 10px"};
         border-top: 1px solid #1B365D;
         border-bottom: 1px solid #E08A1E;
       }
@@ -1359,7 +1388,7 @@ function exportStatementPdf(mode) {
         background: #C8102E;
         color: #ffffff;
         font-weight: 700;
-        font-size: ${isMom ? "8.5px" : "11px"};
+        font-size: ${isMom ? "10px" : "11px"};
         border-top: 2px solid #1B365D;
         border-bottom: 3px double #1B365D;
       }
@@ -1372,7 +1401,19 @@ function exportStatementPdf(mode) {
       ${badgeHtml}
     </div>
     ${tableHtml}
-    <script>window.onload = function() { window.print(); };<\/script>
+    <script>
+      (function() {
+        var printed = false;
+        function triggerPrint() {
+          if (printed) return;
+          printed = true;
+          window.focus();
+          window.print();
+        }
+        window.onload = triggerPrint;
+        setTimeout(triggerPrint, 250);
+      })();
+    <\/script>
   </body></html>`);
   win.document.close();
 }
@@ -1453,8 +1494,14 @@ function handleUploadedFile(file) {
 }
 
 // ============================================================================
-// 12. EVENT LISTENERS & APPLICATION STARTUP
+// 12. EVENT LISTENERS & APPLICATION STARTUP (NULL-SAFE DOM BINDINGS)
 // ============================================================================
+function bindEl(id, evt, fn) {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener(evt, fn);
+  return el;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   loadStorage();
   updateRuleBadge();
@@ -1465,15 +1512,20 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
-      document.getElementById(btn.dataset.tab).classList.add("active");
+      const panel = document.getElementById(btn.dataset.tab);
+      if (panel) panel.classList.add("active");
     });
   });
 
-  const fileInput = document.getElementById("fileInput");
-  fileInput.addEventListener("change", (e) => {
-    handleUploadedFile(e.target.files[0]);
-    e.target.value = "";
-  });
+  // File upload (supports both csvFileInput and legacy fileInput IDs)
+  const onFileChosen = (e) => {
+    if (e.target && e.target.files && e.target.files[0]) {
+      handleUploadedFile(e.target.files[0]);
+      e.target.value = "";
+    }
+  };
+  bindEl("csvFileInput", "change", onFileChosen);
+  bindEl("fileInput", "change", onFileChosen);
 
   const dz = document.getElementById("dropzone");
   window.addEventListener("dragover", (e) => {
@@ -1491,7 +1543,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("reportPeriodInput").addEventListener("change", (e) => {
+  bindEl("reportPeriodInput", "change", (e) => {
     if (!activeReport || !e.target.value) return;
     activeReport.period = e.target.value;
     autoSaveActiveState();
@@ -1500,39 +1552,35 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(`Assigned reporting period ${activeReport.period}`);
   });
 
-  const chkPilotMode = document.getElementById("chkPilotMode");
-  if (chkPilotMode) {
-    chkPilotMode.addEventListener("change", (e) => {
-      if (!activeReport) return;
-      activeReport.pilotMode = e.target.checked;
-      autoSaveActiveState();
-      renderAll();
-      const rentVal = Number(activeReport.pilotTurnoverExVat || 0) * 0.07;
-      showToast(activeReport.pilotMode
-        ? `Pilot POS Mode ON — Base Rent (7%) auto-set to ${fmtZar(rentVal)}`
-        : "Pilot POS Mode OFF — Using Management Report Income, COGS & Rent");
-    });
-  }
+  bindEl("chkPilotMode", "change", (e) => {
+    if (!activeReport) return;
+    activeReport.pilotMode = e.target.checked;
+    autoSaveActiveState();
+    renderAll();
+    const rentVal = Number(activeReport.pilotTurnoverExVat || 0) * 0.07;
+    showToast(activeReport.pilotMode
+      ? `Pilot POS Mode ON — Base Rent (7%) auto-set to ${fmtZar(rentVal)}`
+      : "Pilot POS Mode OFF — Using Management Report Income, COGS & Rent");
+  });
 
-  const pilotTurnoverInput = document.getElementById("pilotTurnoverInput");
+  const pilotTurnoverInput = bindEl("pilotTurnoverInput", "change", (e) => {
+    if (!activeReport) return;
+    const parsed = parseUserAmount(e.target.value);
+    if (parsed === null) {
+      showToast("Invalid Pilot Turnover amount entered");
+      e.target.value = Number(activeReport.pilotTurnoverExVat || 0).toFixed(2);
+      return;
+    }
+    activeReport.pilotTurnoverExVat = parsed;
+    if (Math.abs(parsed) >= 0.005 && !activeReport.pilotMode) {
+      activeReport.pilotMode = true;
+    }
+    autoSaveActiveState();
+    renderAll();
+    showToast(`Set Pilot Turnover (Excl. VAT) to ${fmtZar(parsed)} — Base Rent (7%) auto-set to ${fmtZar(parsed * 0.07)}`);
+  });
   if (pilotTurnoverInput) {
     pilotTurnoverInput.addEventListener("focus", function() { this.select(); });
-    pilotTurnoverInput.addEventListener("change", (e) => {
-      if (!activeReport) return;
-      const parsed = parseUserAmount(e.target.value);
-      if (parsed === null) {
-        showToast("Invalid Pilot Turnover amount entered");
-        e.target.value = Number(activeReport.pilotTurnoverExVat || 0).toFixed(2);
-        return;
-      }
-      activeReport.pilotTurnoverExVat = parsed;
-      if (Math.abs(parsed) >= 0.005 && !activeReport.pilotMode) {
-        activeReport.pilotMode = true;
-      }
-      autoSaveActiveState();
-      renderAll();
-      showToast(`Set Pilot Turnover (Excl. VAT) to ${fmtZar(parsed)} — Base Rent (7%) auto-set to ${fmtZar(parsed * 0.07)}`);
-    });
     pilotTurnoverInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -1543,25 +1591,24 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  const pilotCogsInput = document.getElementById("pilotCogsInput");
+  const pilotCogsInput = bindEl("pilotCogsInput", "change", (e) => {
+    if (!activeReport) return;
+    const parsed = parseUserAmount(e.target.value);
+    if (parsed === null) {
+      showToast("Invalid Pilot Cost of Sales amount entered");
+      e.target.value = Number(activeReport.pilotCogsExVat || 0).toFixed(2);
+      return;
+    }
+    activeReport.pilotCogsExVat = parsed;
+    if (Math.abs(parsed) >= 0.005 && !activeReport.pilotMode) {
+      activeReport.pilotMode = true;
+    }
+    autoSaveActiveState();
+    renderAll();
+    showToast(`Set Pilot Cost of Sales (Excl. VAT) to ${fmtZar(parsed)}`);
+  });
   if (pilotCogsInput) {
     pilotCogsInput.addEventListener("focus", function() { this.select(); });
-    pilotCogsInput.addEventListener("change", (e) => {
-      if (!activeReport) return;
-      const parsed = parseUserAmount(e.target.value);
-      if (parsed === null) {
-        showToast("Invalid Pilot Cost of Sales amount entered");
-        e.target.value = Number(activeReport.pilotCogsExVat || 0).toFixed(2);
-        return;
-      }
-      activeReport.pilotCogsExVat = parsed;
-      if (Math.abs(parsed) >= 0.005 && !activeReport.pilotMode) {
-        activeReport.pilotMode = true;
-      }
-      autoSaveActiveState();
-      renderAll();
-      showToast(`Set Pilot Cost of Sales (Excl. VAT) to ${fmtZar(parsed)}`);
-    });
     pilotCogsInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -1571,7 +1618,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  document.getElementById("btnLoadSample").addEventListener("click", () => {
+  bindEl("btnLoadSample", "click", () => {
     const grid = parseCsvTextToGrid(SAMPLE_CSV_DATA);
     activeReport = parse2DGridToReport(grid, "Management_Report.csv (Sample)");
     autoSaveActiveState();
@@ -1579,10 +1626,10 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("Loaded sample Management_Report.csv");
   });
 
-  document.getElementById("btnSaveSnapshot").addEventListener("click", () => {
+  bindEl("btnSaveSnapshot", "click", () => {
     if (!activeReport) return;
     const defaultLabel = activeReport.name.replace(/\s*\(Sample\)$/i, "");
-    const label = prompt("Enter a name for this saved monthly snapshot (e.g., '2026-10 October P&L'):", defaultLabel);
+    const label = prompt("Enter a name for this saved monthly snapshot (e.g., '2026-11 November P&L'):", defaultLabel);
     if (!label) return;
     const snapId = "snap_" + normKey(label).replace(/[^a-z0-9]/g, "_");
     activeReport.id = snapId;
@@ -1595,7 +1642,7 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast(`Saved "${activeReport.name}" (${activeReport.period}) to browser localStorage`);
   });
 
-  document.getElementById("savedReportsSelect").addEventListener("change", (e) => {
+  bindEl("savedReportsSelect", "change", (e) => {
     const id = e.target.value;
     if (id && savedSnapshots[id]) {
       activeReport = sanitizeReport(JSON.parse(JSON.stringify(savedSnapshots[id])));
@@ -1606,7 +1653,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  document.getElementById("btnDeleteSnapshot").addEventListener("click", () => {
+  bindEl("btnDeleteSnapshot", "click", () => {
     if (!activeReport || !savedSnapshots[activeReport.id]) {
       showToast("Current report is not saved in snapshots.");
       return;
@@ -1621,26 +1668,59 @@ document.addEventListener("DOMContentLoaded", () => {
     showToast("Snapshot deleted");
   });
 
-  document.getElementById("chkHideZero").addEventListener("change", () => renderPnlTab(computeFinancials()));
-  document.getElementById("vatModeSelect").addEventListener("change", renderAll);
-  document.getElementById("auditSearch").addEventListener("input", () => renderAuditTab(computeFinancials()));
-  document.getElementById("auditSectionFilter").addEventListener("change", () => renderAuditTab(computeFinancials()));
-  document.getElementById("auditStatusFilter").addEventListener("change", () => renderAuditTab(computeFinancials()));
-  document.getElementById("coaSearch").addEventListener("input", () => renderCoaTab(computeFinancials()));
-  document.getElementById("coaSectionFilter").addEventListener("change", () => renderCoaTab(computeFinancials()));
+  // P&L filters & drill-down expand/collapse
+  bindEl("chkHideZero", "change", () => renderPnlTab(computeFinancials()));
+  bindEl("vatModeSelect", "change", renderAll);
+  bindEl("btnExpandAll", "click", () => {
+    document.querySelectorAll("#pnlTableBody tr[data-drill-parent], #pnlTableBody .drill-row").forEach(r => {
+      r.style.display = "";
+    });
+    if (typeof expandedAccounts !== "undefined" && expandedAccounts instanceof Set) {
+      COA.forEach(r => { if (r.code) expandedAccounts.add(r.code); });
+      renderPnlTab(computeFinancials());
+    }
+  });
+  bindEl("btnCollapseAll", "click", () => {
+    document.querySelectorAll("#pnlTableBody tr[data-drill-parent], #pnlTableBody .drill-row").forEach(r => {
+      r.style.display = "none";
+    });
+    if (typeof expandedAccounts !== "undefined" && expandedAccounts instanceof Set) {
+      expandedAccounts.clear();
+      renderPnlTab(computeFinancials());
+    }
+  });
 
-  document.getElementById("momFySelect").addEventListener("change", renderMomTab);
-  document.getElementById("momDetailSelect").addEventListener("change", renderMomTab);
-  document.getElementById("chkMomShowPct").addEventListener("change", renderMomTab);
-  document.getElementById("btnExportMomXlsx").addEventListener("click", exportMomWorkbook);
-  const btnMomPdf = document.getElementById("btnExportMomPdf");
-  if (btnMomPdf) btnMomPdf.addEventListener("click", () => exportStatementPdf("MOM"));
+  // Audit & COA search filters
+  bindEl("auditSearch", "input", () => renderAuditTab(computeFinancials()));
+  bindEl("auditSectionFilter", "change", () => renderAuditTab(computeFinancials()));
+  bindEl("auditStatusFilter", "change", () => renderAuditTab(computeFinancials()));
+  bindEl("coaSearch", "input", () => renderCoaTab(computeFinancials()));
+  bindEl("coaSectionFilter", "change", () => renderCoaTab(computeFinancials()));
 
+  // Month-over-Month (Oct–Feb) controls & exports
+  bindEl("momStartYearSelect", "change", renderMomTab);
+  bindEl("momCycleSelect", "change", renderMomTab);
+  bindEl("momFySelect", "change", renderMomTab);
+  bindEl("btnResetMomOverrides", "click", () => {
+    momSlotOverrides = {};
+    if (typeof persistMomOverrides === "function") persistMomOverrides();
+    renderMomTab();
+    showToast("Reset all Month-over-Month slots to Auto-Match");
+  });
+  bindEl("btnExportMomExcel", "click", exportMomWorkbook);
+  bindEl("btnExportMomXlsx", "click", exportMomWorkbook);
+  bindEl("btnExportMomPdf", "click", () => exportStatementPdf("MOM"));
+
+  // Split Modal controls
   const splitBackdrop = document.getElementById("splitModalBackdrop");
-  document.getElementById("btnCloseSplitModal").addEventListener("click", () => splitBackdrop.classList.remove("open"));
-  document.getElementById("btnCancelSplit").addEventListener("click", () => splitBackdrop.classList.remove("open"));
-  splitBackdrop.addEventListener("click", (e) => { if (e.target === splitBackdrop) splitBackdrop.classList.remove("open"); });
-  document.getElementById("btnAddSplitSubRow").addEventListener("click", () => {
+  const closeSplitModal = () => { if (splitBackdrop) splitBackdrop.classList.remove("open"); };
+  bindEl("btnCloseSplitModal", "click", closeSplitModal);
+  bindEl("btnCancelSplit", "click", closeSplitModal);
+  if (splitBackdrop) {
+    splitBackdrop.addEventListener("click", (e) => { if (e.target === splitBackdrop) closeSplitModal(); });
+  }
+
+  const addSplitRowHandler = () => {
     const parent = activeReport.items.find(x => x.id === activeSplitParentId);
     splitDraftRows.push({
       vendor: parent ? `${parent.vendor} — Split ${splitDraftRows.length + 1}` : "Split Line",
@@ -1648,52 +1728,76 @@ document.addEventListener("DOMContentLoaded", () => {
       code: "7210"
     });
     renderSplitModal();
-  });
-  document.getElementById("btnApplySplitTemplate").addEventListener("click", () => {
-    const tplId = document.getElementById("splitTemplateSelect").value;
+  };
+  bindEl("btnAddSplitRow", "click", addSplitRowHandler);
+  bindEl("btnAddSplitSubRow", "click", addSplitRowHandler);
+
+  const loadTemplateHandler = () => {
+    const tplId = document.getElementById("splitTemplateSelect")?.value;
     if (!tplId) { showToast("Select a saved split template first"); return; }
     applyTemplateToDraft(tplId);
-  });
-  document.getElementById("btnDeleteSplitTemplate").addEventListener("click", () => {
-    const tplId = document.getElementById("splitTemplateSelect").value;
+  };
+  bindEl("btnLoadSplitTemplate", "click", loadTemplateHandler);
+  bindEl("btnApplySplitTemplate", "click", loadTemplateHandler);
+
+  bindEl("btnDeleteSplitTemplate", "click", () => {
+    const tplId = document.getElementById("splitTemplateSelect")?.value;
     if (!tplId || !splitTemplates[tplId]) { showToast("Select a saved split template to delete"); return; }
     const name = splitTemplates[tplId].name;
     if (!confirm(`Delete saved split template "${name}"?`)) return;
     delete splitTemplates[tplId];
     persistSplitTemplates();
     renderSplitTemplatesDropdown("");
-    document.getElementById("splitTemplateLoadedHint").textContent = "";
+    const hintEl = document.getElementById("splitTemplateLoadedHint");
+    if (hintEl) hintEl.textContent = "";
     renderAuditTab(computeFinancials());
     showToast(`Deleted split template "${name}"`);
   });
-  document.getElementById("btnSaveSplitTemplate").addEventListener("click", saveCurrentSplitAsTemplate);
-  document.getElementById("btnConfirmSplit").addEventListener("click", applySplitModal);
+  bindEl("btnSaveSplitTemplate", "click", saveCurrentSplitAsTemplate);
+  bindEl("btnApplySplit", "click", applySplitModal);
+  bindEl("btnConfirmSplit", "click", applySplitModal);
 
+  // Add Manual Line Modal controls
   const addBackdrop = document.getElementById("addLineModalBackdrop");
-  document.getElementById("btnOpenAddLine").addEventListener("click", openAddLineModal);
-  document.getElementById("btnCloseAddModal").addEventListener("click", () => addBackdrop.classList.remove("open"));
-  document.getElementById("btnCancelAddLine").addEventListener("click", () => addBackdrop.classList.remove("open"));
-  addBackdrop.addEventListener("click", (e) => { if (e.target === addBackdrop) addBackdrop.classList.remove("open"); });
-  document.getElementById("btnConfirmAddLine").addEventListener("click", confirmAddNewLine);
+  const closeAddModal = () => { if (addBackdrop) addBackdrop.classList.remove("open"); };
+  bindEl("btnAddAuditLine", "click", openAddLineModal);
+  bindEl("btnOpenAddLine", "click", openAddLineModal);
+  bindEl("btnCloseAddLineModal", "click", closeAddModal);
+  bindEl("btnCloseAddModal", "click", closeAddModal);
+  bindEl("btnCancelAddLine", "click", closeAddModal);
+  if (addBackdrop) {
+    addBackdrop.addEventListener("click", (e) => { if (e.target === addBackdrop) closeAddModal(); });
+  }
+  bindEl("btnConfirmAddLine", "click", confirmAddNewLine);
 
-  document.getElementById("btnExportXlsx").addEventListener("click", exportThreeTabWorkbook);
-  const btnPnlPdf = document.getElementById("btnExportPdf");
-  if (btnPnlPdf) btnPnlPdf.addEventListener("click", () => exportStatementPdf("PNL"));
+  // Main P&L Excel & PDF Export buttons
+  bindEl("btnExportExcel", "click", exportThreeTabWorkbook);
+  bindEl("btnExportXlsx", "click", exportThreeTabWorkbook);
+  bindEl("btnExportPdf", "click", () => exportStatementPdf("PNL"));
 
-  const modal = document.getElementById("rulesModalBackdrop");
-  document.getElementById("btnRulesModal").addEventListener("click", () => {
+  // Vendor Rules Modal controls
+  const rulesModal = document.getElementById("rulesModalBackdrop");
+  const openRulesModal = () => {
     renderRulesModalTable();
-    modal.classList.add("open");
-  });
-  document.getElementById("btnCloseModal").addEventListener("click", () => modal.classList.remove("open"));
-  modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+    if (rulesModal) rulesModal.classList.add("open");
+  };
+  const closeRulesModal = () => { if (rulesModal) rulesModal.classList.remove("open"); };
+  bindEl("btnManageRules", "click", openRulesModal);
+  bindEl("btnRulesModal", "click", openRulesModal);
+  bindEl("btnCloseRulesModal", "click", closeRulesModal);
+  bindEl("btnCloseModal", "click", closeRulesModal);
+  if (rulesModal) {
+    rulesModal.addEventListener("click", (e) => { if (e.target === rulesModal) closeRulesModal(); });
+  }
 
-  document.getElementById("btnExportJson").addEventListener("click", () => {
+  const exportJsonHandler = () => {
     const payload = { exportedAt: new Date().toISOString(), customRules, splitTemplates, savedSnapshots, momSlotOverrides };
     downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), "Sabino_Canyon_Spur_PnL_Backup.json");
-  });
+  };
+  bindEl("btnExportRules", "click", exportJsonHandler);
+  bindEl("btnExportJson", "click", exportJsonHandler);
 
-  document.getElementById("jsonImportInput").addEventListener("change", (e) => {
+  const importJsonHandler = (e) => {
     const f = e.target.files[0];
     if (!f) return;
     const reader = new FileReader();
@@ -1736,16 +1840,20 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     reader.readAsText(f);
     e.target.value = "";
-  });
+  };
+  bindEl("importRulesInput", "change", importJsonHandler);
+  bindEl("jsonImportInput", "change", importJsonHandler);
 
-  document.getElementById("btnResetRules").addEventListener("click", () => {
+  const clearRulesHandler = () => {
     if (!confirm("Reset all custom vendor overrides back to defaults?")) return;
     customRules = {};
     persistRules();
     renderRulesModalTable();
     renderAll();
     showToast("Custom vendor rules cleared");
-  });
+  };
+  bindEl("btnClearRules", "click", clearRulesHandler);
+  bindEl("btnResetRules", "click", clearRulesHandler);
 
   let domEnhanceScheduled = false;
   const domEnhancer = new MutationObserver(() => {
